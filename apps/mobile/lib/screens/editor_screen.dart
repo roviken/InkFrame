@@ -88,8 +88,10 @@ class _EditorScreenState extends State<EditorScreen> {
     _composedDecodeToken++;
     widget.ctrl.removeListener(_onControllerChanged);
     _previewImage?.dispose();
+    if (!identical(_composedImage, _previewImage)) {
+      _composedImage?.dispose();
+    }
     _previewImage = null;
-    _composedImage?.dispose();
     _composedImage = null;
     super.dispose();
   }
@@ -142,16 +144,22 @@ class _EditorScreenState extends State<EditorScreen> {
     int height,
     int token,
   ) async {
-    final img =
-        await (widget.rgbaDecoder ?? rgbaToUiImage)(bytes, width, height);
-    if (!mounted || token != _previewDecodeToken) {
-      img.dispose();
-      return;
+    try {
+      final img =
+          await (widget.rgbaDecoder ?? rgbaToUiImage)(bytes, width, height);
+      if (!mounted || token != _previewDecodeToken) {
+        img.dispose();
+        return;
+      }
+      setState(() {
+        _previewImage?.dispose();
+        _previewImage = img;
+      });
+    } catch (e) {
+      if (!mounted || token != _previewDecodeToken) return;
+      _lastPreviewBytes = null;
+      widget.onToast('预览解码失败: $e');
     }
-    setState(() {
-      _previewImage?.dispose();
-      _previewImage = img;
-    });
   }
 
   Future<void> _decodeComposedImage(
@@ -160,16 +168,22 @@ class _EditorScreenState extends State<EditorScreen> {
     int height,
     int token,
   ) async {
-    final img =
-        await (widget.rgbaDecoder ?? rgbaToUiImage)(bytes, width, height);
-    if (!mounted || token != _composedDecodeToken) {
-      img.dispose();
-      return;
+    try {
+      final img =
+          await (widget.rgbaDecoder ?? rgbaToUiImage)(bytes, width, height);
+      if (!mounted || token != _composedDecodeToken) {
+        img.dispose();
+        return;
+      }
+      setState(() {
+        _composedImage?.dispose();
+        _composedImage = img;
+      });
+    } catch (e) {
+      if (!mounted || token != _composedDecodeToken) return;
+      _lastComposedBytes = null;
+      widget.onToast('原图解码失败: $e');
     }
-    setState(() {
-      _composedImage?.dispose();
-      _composedImage = img;
-    });
   }
 
   Future<void> _sendToDevice() async {
@@ -409,6 +423,7 @@ class _EditorScreenState extends State<EditorScreen> {
         bold: bold,
         align: align,
       );
+      if (!mounted) return;
       setState(() => _activeTab = _EditorPanelTab.text);
     } else {
       await c.updateTextLayer(

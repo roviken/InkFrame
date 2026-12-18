@@ -406,6 +406,263 @@ void main() {
     expect(ctrl.hasUnsavedChanges, isTrue);
   });
 
+  test(
+      'rename during suspended save keeps dirty flag, avoids re-render, and re-save persists new name',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final firstSaveGate = Completer<void>();
+    final firstSaveStarted = Completer<void>();
+    var saveCall = 0;
+    var quantizeCalls = 0;
+    final backingStore = WorksStore(inMemory: true);
+    final store = _MultiGateSaveStore(backingStore, (callIndex) async {
+      if (callIndex == 1) {
+        if (!firstSaveStarted.isCompleted) firstSaveStarted.complete();
+        await firstSaveGate.future;
+      }
+    });
+
+    final ctrl = MobileStudioController(
+      persistent: false,
+      store: store,
+      sourceDecoder: (_) => _solidImage(400, 300, 0xFF, 0xFF, 0xFF),
+      quantizer: (rgba, profile, dither, brightness, contrast, saturation,
+          detailBoost) async {
+        quantizeCalls++;
+        final r = contrast.round().clamp(0, 255);
+        return _solidRgba(profile.width, profile.height, r, 0x44, 0x88);
+      },
+    );
+    addTearDown(ctrl.dispose);
+
+    await ctrl.initialize();
+    await ctrl.setContrast(42);
+    await ctrl.renameCurrentArtwork('旧名称');
+    final quantizeCountBeforeSave = quantizeCalls;
+    final oldTimestamp = DateTime(2020);
+    ctrl.artwork.updatedAt = oldTimestamp;
+
+    // Start first save and pause it inside disk write.
+    final save1 = ctrl.saveCurrentWork();
+    await firstSaveStarted.future;
+    expect(saveCall, 0);
+    saveCall++;
+
+    // Rename while save1 is suspended on disk write.
+    await ctrl.renameCurrentArtwork('新名称');
+    expect(ctrl.hasUnsavedChanges, isTrue);
+    expect(quantizeCalls, quantizeCountBeforeSave);
+
+    // Completing save1 must NOT clear dirty flag or lose the new name.
+    firstSaveGate.complete();
+    final entry1 = await save1;
+    expect(entry1.name, '旧名称');
+    expect(ctrl.hasUnsavedChanges, isTrue);
+    expect(ctrl.artwork.name, '新名称');
+    expect(ctrl.artwork.updatedAt, oldTimestamp);
+
+    // Saving again must persist the new name + matching image/params with no extra re-render.
+    final entry2 = await ctrl.saveCurrentWork();
+    expect(entry2.name, '新名称');
+    expect(ctrl.hasUnsavedChanges, isFalse);
+    expect(quantizeCalls, quantizeCountBeforeSave);
+
+    final reloaded = await backingStore.loadWork(entry2.id);
+    expect(reloaded, isNotNull);
+    expect(reloaded!.name, '新名称');
+    expect(reloaded.contrast, 42);
+    final savedPx = await _decodePngFirstPixel(entry2.previewPng!);
+    expect(savedPx.sublist(0, 3), [42, 0x44, 0x88]);
+
+    // Undo and redo of pure rename must not trigger image re-render.
+    await ctrl.undo();
+    expect(ctrl.artwork.name, '旧名称');
+    expect(ctrl.hasUnsavedChanges, isTrue);
+    expect(quantizeCalls, quantizeCountBeforeSave);
+
+    await ctrl.redo();
+    expect(ctrl.artwork.name, '新名称');
+    expect(ctrl.hasUnsavedChanges, isTrue);
+    expect(quantizeCalls, quantizeCountBeforeSave);
+  });
+
+  test('stale source decode error is ignored and current decode error recovers',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final decodeA = Completer<ui.Image>();
+    final decodeB = Completer<ui.Image>();
+    final bytesA = Uint8List.fromList([10]);
+    final bytesB = Uint8List.fromList([20]);
+    final bytesCorrupt = Uint8List.fromList([99]);
+    final bytesValid = Uint8List.fromList([30]);
+
+    final ctrl = MobileStudioController(
+      persistent: false,
+      sourceDecoder: (art) {
+        if (identical(art.sourceBytes, bytesA)) return decodeA.future;
+        if (identical(art.sourceBytes, bytesB)) return decodeB.future;
+        if (identical(art.sourceBytes, bytesCorrupt)) {
+          return Future<ui.Image>.error(StateError('corrupt image'));
+        }
+        if (identical(art.sourceBytes, bytesValid)) {
+          return _solidImage(400, 300, 0x33, 0xAA, 0x66);
+        }
+        return _solidImage(400, 300, 0xFF, 0xFF, 0xFF);
+      },
+      quantizer: (rgba, profile, dither, brightness, contrast, saturation,
+              detailBoost) async =>
+          _solidRgba(profile.width, profile.height, rgba[0], rgba[1], rgba[2]),
+    );
+    addTearDown(ctrl.dispose);
+
+    await ctrl.initialize();
+
+    // Load A (will fail late), then immediately load B (succeeds).
+    final loadA = ctrl.loadImage(bytesA, name: 'A');
+    final loadB = ctrl.loadImage(bytesB, name: 'B');
+    final imgB = await _solidImage(400, 300, 0x12, 0x34, 0x56);
+    decodeB.complete(imgB);
+    await loadB;
+
+    // Stale decode A failing must not throw or disturb B.
+    decodeA.completeError(StateError('stale decode failed'));
+    await loadA;
+    expect(ctrl.artwork.name, 'B');
+    expect(ctrl.previewRgba!.sublist(0, 3), [0x12, 0x34, 0x56]);
+    expect(ctrl.rendering, isFalse);
+
+    // Current decode failure must propagate and leave controller recoverable.
+    await expectLater(
+      ctrl.loadImage(bytesCorrupt, name: 'Corrupt'),
+      throwsA(isA<StateError>()),
+    );
+    expect(ctrl.rendering, isFalse);
+
+    await ctrl.loadImage(bytesValid, name: 'Valid');
+    expect(ctrl.artwork.name, 'Valid');
+    expect(ctrl.previewRgba!.sublist(0, 3), [0x33, 0xAA, 0x66]);
+    expect(ctrl.rendering, isFalse);
+  });
+
+  test('disposing controller during decode disposes late image without crash',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final decodeGate = Completer<ui.Image>();
+    var notifications = 0;
+
+    final ctrl = MobileStudioController(
+      persistent: false,
+      sourceDecoder: (_) => decodeGate.future,
+      quantizer: (rgba, profile, dither, brightness, contrast, saturation,
+              detailBoost) async =>
+          rgba,
+    );
+    ctrl.addListener(() => notifications++);
+
+    final initFuture = ctrl.initialize();
+    await Future<void>.delayed(Duration.zero);
+    final notificationsBeforeDispose = notifications;
+    ctrl.dispose();
+
+    final lateImg = await _solidImage(400, 300, 0xAA, 0xBB, 0xCC);
+    decodeGate.complete(lateImg);
+    await initFuture;
+
+    expect(lateImg.debugDisposed, isTrue);
+    expect(notifications, notificationsBeforeDispose);
+  });
+
+  testWidgets(
+      'EditorScreen handles decode errors and ignores callbacks after dispose',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final toasts = <String>[];
+    final frame1 = _solidRgba(400, 300, 0x11, 0x22, 0x33);
+    final frame2 = _solidRgba(400, 300, 0x44, 0x55, 0x66);
+    final composed2 = _solidRgba(400, 300, 0x44, 0x55, 0x66);
+    final frame3 = _solidRgba(400, 300, 0x77, 0x88, 0x99);
+    final f1Completer = Completer<ui.Image>();
+    final f2Completer = Completer<ui.Image>();
+    final c2Completer = Completer<ui.Image>();
+    final f3Completer = Completer<ui.Image>();
+
+    late ui.Image img2;
+    late ui.Image cImg2;
+    late ui.Image img3;
+    await tester.runAsync(() async {
+      img2 = await _solidImage(400, 300, 0x44, 0x55, 0x66);
+      cImg2 = await _solidImage(400, 300, 0x44, 0x55, 0x66);
+      img3 = await _solidImage(400, 300, 0x77, 0x88, 0x99);
+    });
+
+    final ctrl = MobileStudioController(
+      persistent: false,
+      sourceDecoder: (_) => _solidImage(400, 300, 0xFF, 0xFF, 0xFF),
+      quantizer: (rgba, profile, dither, brightness, contrast, saturation,
+              detailBoost) async =>
+          rgba,
+    );
+    addTearDown(ctrl.dispose);
+
+    ctrl.previewRgba = frame1;
+    ctrl.composedRgba = frame1;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EditorScreen(
+          ctrl: ctrl,
+          onPickImage: () {},
+          onToast: toasts.add,
+          rgbaDecoder: (rgba, width, height) {
+            if (identical(rgba, frame1)) return f1Completer.future;
+            if (identical(rgba, frame2)) return f2Completer.future;
+            if (identical(rgba, composed2)) return c2Completer.future;
+            if (identical(rgba, frame3)) return f3Completer.future;
+            return rgbaToUiImage(rgba, width, height);
+          },
+        ),
+      ),
+    );
+
+    // Emit frame 2 while frame 1 is still decoding, then fail stale frame 1.
+    ctrl.previewRgba = frame2;
+    ctrl.composedRgba = composed2;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    ctrl.notifyListeners();
+    await tester.pump();
+
+    f1Completer.completeError(StateError('stale decode error'));
+    await tester.pump();
+    expect(toasts, isEmpty);
+
+    // Complete frame 2 successfully.
+    f2Completer.complete(img2);
+    c2Completer.complete(cImg2);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      identical(tester.widget<RawImage>(find.byType(RawImage)).image, img2),
+      isTrue,
+    );
+
+    // Emit frame 3, dispose EditorScreen before frame 3 completes, then resolve frame 3.
+    ctrl.previewRgba = frame3;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    ctrl.notifyListeners();
+    await tester.pump();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    f3Completer.complete(img3);
+    await tester.pump();
+
+    expect(img3.debugDisposed, isTrue);
+    expect(toasts, isEmpty);
+  });
+
   test('export after profile switch waits for new profile frame', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final ctrl = MobileStudioController(
@@ -431,6 +688,30 @@ void main() {
     expect(ctrl.renderedProfile, DisplayProfile.c3);
     expect(px.sublist(0, 3), [0xCC, 0x22, 0x22]);
   });
+}
+
+class _MultiGateSaveStore extends WorksStore {
+  final WorksStore inner;
+  final Future<void> Function(int callIndex) beforeSave;
+  int _calls = 0;
+
+  _MultiGateSaveStore(this.inner, this.beforeSave) : super(inMemory: true);
+
+  @override
+  Future<SavedWorkEntry> saveWork(
+    MobileArtwork art,
+    Uint8List previewPng,
+  ) async {
+    _calls++;
+    await beforeSave(_calls);
+    return inner.saveWork(art, previewPng);
+  }
+
+  @override
+  Future<List<SavedWorkEntry>> listWorks() => inner.listWorks();
+
+  @override
+  Future<MobileArtwork?> loadWork(String id) => inner.loadWork(id);
 }
 
 class _GateSaveStore extends WorksStore {
