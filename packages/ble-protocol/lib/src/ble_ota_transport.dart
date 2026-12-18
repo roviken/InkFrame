@@ -70,10 +70,16 @@ class BleOtaTransport {
     try {
       await transport.sendControl(
           OtaCtrlFrame(OtaOpcode.begin, 1, payload).encode());
-      final resp = await inbox.nextMatching(
-        (f) => f.opcode == OtaOpcode.info || f.opcode == OtaOpcode.result,
-        ackTimeout,
-      );
+      final OtaCtrlFrame resp;
+      try {
+        resp = await inbox.nextMatching(
+          (f) => f.opcode == OtaOpcode.info || f.opcode == OtaOpcode.result,
+          ackTimeout,
+        );
+      } on TimeoutException {
+        await _bestEffortAbort(inbox);
+        rethrow;
+      }
       if (resp.opcode == OtaOpcode.result) {
         final status = resp.payload.isEmpty
             ? OtaStatus.badState

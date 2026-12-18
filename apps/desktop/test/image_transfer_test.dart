@@ -14,7 +14,10 @@ class _FaultImageTransport implements ImageTransport {
   final bool legacySeqMismatchOnDuplicate;
   final bool Function(ImgDataFrame frame, int sendCount)? shouldDropData;
   final bool Function(ImgCtrlFrame frame, int ackCount)? shouldDropAck;
+  final bool Function(ImgCtrlFrame frame, int count)? shouldDropCtrlResp;
+  final bool Function(ImgCtrlFrame frame, int count)? shouldThrowOnCtrlSend;
   final bool Function(ImgDataFrame frame, int sendCount)? shouldThrowOnWrite;
+  final bool rejectBeginWhenActive;
 
   final _ctrl = StreamController<ImgCtrlFrame>.broadcast();
   final _pendingTimers = <Timer>[];
@@ -23,10 +26,14 @@ class _FaultImageTransport implements ImageTransport {
   final sentOffsets = <int>[];
   final sentCtrlOps = <ImgOpcode>[];
   final _seqCounts = <int, int>{};
+  final _ctrlSendCounts = <ImgOpcode, int>{};
+  final _ctrlRespCounts = <ImgOpcode, int>{};
   int _ackCount = 0;
   int _expectedSeqLegacy = 0;
   int _receivedLegacy = 0;
   bool _activeLegacy = false;
+  bool _activeSim = false;
+  bool get isActive => _activeSim;
 
   _FaultImageTransport({
     required this.inner,
@@ -35,8 +42,11 @@ class _FaultImageTransport implements ImageTransport {
     this.duplicateAckDelay = Duration.zero,
     this.duplicateAcks = false,
     this.legacySeqMismatchOnDuplicate = false,
+    this.rejectBeginWhenActive = false,
     this.shouldDropData,
     this.shouldDropAck,
+    this.shouldDropCtrlResp,
+    this.shouldThrowOnCtrlSend,
     this.shouldThrowOnWrite,
   }) {
     _sub = inner.controlStream.listen(_handleCtrlFromInner);
@@ -69,6 +79,11 @@ class _FaultImageTransport implements ImageTransport {
       }
       return;
     }
+    final respCount = (_ctrlRespCounts[frame.opcode] ?? 0) + 1;
+    _ctrlRespCounts[frame.opcode] = respCount;
+    if (shouldDropCtrlResp?.call(frame, respCount) ?? false) {
+      return;
+    }
     _emitDelayed(frame, Duration.zero);
   }
 
@@ -79,12 +94,27 @@ class _FaultImageTransport implements ImageTransport {
   Future<void> sendControl(Uint8List frameBytes) async {
     final frame = ImgCtrlFrame.decode(frameBytes);
     sentCtrlOps.add(frame.opcode);
+    final sendCount = (_ctrlSendCounts[frame.opcode] ?? 0) + 1;
+    _ctrlSendCounts[frame.opcode] = sendCount;
+    if (shouldThrowOnCtrlSend?.call(frame, sendCount) ?? false) {
+      throw StateError('Simulated BLE control write failure on ${frame.opcode}');
+    }
     if (frame.opcode == ImgOpcode.begin) {
+      if (rejectBeginWhenActive && _activeSim) {
+        _emitDelayed(
+          ImgCtrlFrame(ImgOpcode.result, frame.seq,
+              Uint8List.fromList([ImgStatus.busy.code])),
+          Duration.zero,
+        );
+        return;
+      }
+      _activeSim = true;
       _expectedSeqLegacy = 0;
       _receivedLegacy = 0;
       _activeLegacy = true;
     } else if (frame.opcode == ImgOpcode.abort ||
         frame.opcode == ImgOpcode.commit) {
+      _activeSim = false;
       _activeLegacy = false;
     }
     await inner.sendControl(frameBytes);
@@ -465,5 +495,140 @@ void main() {
       throwsA(isA<StateError>()),
     );
     expect(fault2.sentCtrlOps.last, ImgOpcode.abort);
+  });
+
+  test(
+      'BEGIN timeout sends ABORT, preserves TimeoutException, and allows immediate retry',
+      () async {
+    final sim = SimulatedImageTransport(chunkSize: 200, windowSize: 4);
+    final fault = _FaultImageTransport(
+      inner: sim,
+      rejectBeginWhenActive: true,
+      shouldDropCtrlResp: (frame, count) =>
+          frame.opcode == ImgOpcode.info && count == 1,
+    );
+    addTearDown(fault.dispose);
+
+    final bleImg = BleImageTransport(
+      fault,
+      ackTimeout: const Duration(milliseconds: 100),
+      maxRetries: 2,
+    );
+    final frame = Uint8List.fromList(
+        List<int>.generate(1600, (i) => (i * 13 + 1) & 0xff));
+
+    await expectLater(
+      bleImg.sendFrame(encodedBytes: frame),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(fault.sentCtrlOps, [ImgOpcode.begin, ImgOpcode.abort]);
+    expect(fault.isActive, isFalse);
+
+    // Immediate retry must succeed rather than hitting IMG_ERR_BUSY.
+    await bleImg.sendFrame(encodedBytes: frame);
+    expect(sim.writtenBytes, frame);
+    expect(fault.isActive, isFalse);
+  });
+
+  test('BEGIN timeout preserves TimeoutException even when ABORT throws or times out',
+      () async {
+    final frame = Uint8List.fromList(
+        List<int>.generate(800, (i) => (i * 7) & 0xff));
+
+    // Case 1: ABORT write itself throws.
+    final sim1 = SimulatedImageTransport(chunkSize: 200, windowSize: 4);
+    final fault1 = _FaultImageTransport(
+      inner: sim1,
+      shouldDropCtrlResp: (f, count) => f.opcode == ImgOpcode.info && count == 1,
+      shouldThrowOnCtrlSend: (f, count) => f.opcode == ImgOpcode.abort,
+    );
+    addTearDown(fault1.dispose);
+    final bleImg1 = BleImageTransport(
+      fault1,
+      ackTimeout: const Duration(milliseconds: 80),
+      maxRetries: 1,
+    );
+    await expectLater(
+      bleImg1.sendFrame(encodedBytes: frame),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(fault1.sentCtrlOps, [ImgOpcode.begin, ImgOpcode.abort]);
+
+    // Case 2: ABORT RESULT times out.
+    final sim2 = SimulatedImageTransport(chunkSize: 200, windowSize: 4);
+    final fault2 = _FaultImageTransport(
+      inner: sim2,
+      shouldDropCtrlResp: (f, count) =>
+          (f.opcode == ImgOpcode.info && count == 1) ||
+          f.opcode == ImgOpcode.result,
+    );
+    addTearDown(fault2.dispose);
+    final bleImg2 = BleImageTransport(
+      fault2,
+      ackTimeout: const Duration(milliseconds: 80),
+      maxRetries: 1,
+    );
+    await expectLater(
+      bleImg2.sendFrame(encodedBytes: frame).timeout(const Duration(seconds: 2)),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(fault2.sentCtrlOps, [ImgOpcode.begin, ImgOpcode.abort]);
+  });
+
+  test('explicit BUSY or badSize rejection on BEGIN does not send ABORT',
+      () async {
+    final sim = SimulatedImageTransport(
+        maxFrameBytes: 30000, chunkSize: 200, windowSize: 4);
+    final fault = _FaultImageTransport(
+      inner: sim,
+      rejectBeginWhenActive: true,
+    );
+    addTearDown(fault.dispose);
+
+    // Activate an existing session on the receiver.
+    await fault.sendControl(
+      ImgCtrlFrame(
+        ImgOpcode.begin,
+        1,
+        encodeImgBeginPayload(
+          totalSize: 800,
+          frameCrc32: 0,
+          width: 400,
+          height: 300,
+        ),
+      ).encode(),
+    );
+    fault.sentCtrlOps.clear();
+    expect(fault.isActive, isTrue);
+
+    final bleImg = BleImageTransport(
+      fault,
+      ackTimeout: const Duration(milliseconds: 100),
+      maxRetries: 1,
+    );
+    await expectLater(
+      bleImg.sendFrame(encodedBytes: Uint8List(800)),
+      throwsA(predicate<ImageTransferException>(
+          (e) => e.status == ImgStatus.busy)),
+    );
+    expect(fault.sentCtrlOps, [ImgOpcode.begin]);
+    expect(fault.isActive, isTrue);
+
+    // Explicit badSize rejection when idle also must not send ABORT.
+    final simIdle = SimulatedImageTransport(
+        maxFrameBytes: 1000, chunkSize: 200, windowSize: 4);
+    final faultIdle = _FaultImageTransport(inner: simIdle);
+    addTearDown(faultIdle.dispose);
+    final bleIdle = BleImageTransport(
+      faultIdle,
+      ackTimeout: const Duration(milliseconds: 100),
+      maxRetries: 1,
+    );
+    await expectLater(
+      bleIdle.sendFrame(encodedBytes: Uint8List(2000)),
+      throwsA(predicate<ImageTransferException>(
+          (e) => e.status == ImgStatus.badSize)),
+    );
+    expect(faultIdle.sentCtrlOps, [ImgOpcode.begin]);
   });
 }

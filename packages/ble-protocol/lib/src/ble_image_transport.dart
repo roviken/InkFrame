@@ -76,10 +76,16 @@ class BleImageTransport {
           ),
         ).encode(),
       );
-      final beginResp = await inbox.nextMatching(
-        (f) => f.opcode == ImgOpcode.info || f.opcode == ImgOpcode.result,
-        ackTimeout,
-      );
+      final ImgCtrlFrame beginResp;
+      try {
+        beginResp = await inbox.nextMatching(
+          (f) => f.opcode == ImgOpcode.info || f.opcode == ImgOpcode.result,
+          ackTimeout,
+        );
+      } on TimeoutException {
+        await _bestEffortAbort(inbox);
+        rethrow;
+      }
       if (beginResp.opcode == ImgOpcode.result) {
         final st = beginResp.payload.isEmpty
             ? ImgStatus.badState

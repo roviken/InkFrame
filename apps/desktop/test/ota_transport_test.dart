@@ -13,6 +13,9 @@ class _FaultOtaTransport implements OtaTransport {
   final bool legacySeqMismatchOnDuplicate;
   final bool Function(OtaDataFrame frame, int sendCount)? shouldDropData;
   final bool Function(OtaCtrlFrame frame, int ackCount)? shouldDropAck;
+  final bool Function(OtaCtrlFrame frame, int count)? shouldDropCtrlResp;
+  final bool Function(OtaCtrlFrame frame, int count)? shouldThrowOnCtrlSend;
+  final bool rejectBeginWhenActive;
 
   final _ctrl = StreamController<OtaCtrlFrame>.broadcast();
   final _pendingTimers = <Timer>[];
@@ -20,10 +23,14 @@ class _FaultOtaTransport implements OtaTransport {
   final sentSeqs = <int>[];
   final sentCtrlOps = <OtaOpcode>[];
   final _seqCounts = <int, int>{};
+  final _ctrlSendCounts = <OtaOpcode, int>{};
+  final _ctrlRespCounts = <OtaOpcode, int>{};
   int _ackCount = 0;
   int _expectedSeqLegacy = 0;
   int _receivedLegacy = 0;
   bool _activeLegacy = false;
+  bool _activeSim = false;
+  bool get isActive => _activeSim;
 
   _FaultOtaTransport({
     required this.inner,
@@ -32,8 +39,11 @@ class _FaultOtaTransport implements OtaTransport {
     this.duplicateAckDelay = Duration.zero,
     this.duplicateAcks = false,
     this.legacySeqMismatchOnDuplicate = false,
+    this.rejectBeginWhenActive = false,
     this.shouldDropData,
     this.shouldDropAck,
+    this.shouldDropCtrlResp,
+    this.shouldThrowOnCtrlSend,
   }) {
     _sub = inner.controlStream.listen(_handleCtrlFromInner);
   }
@@ -65,6 +75,11 @@ class _FaultOtaTransport implements OtaTransport {
       }
       return;
     }
+    final respCount = (_ctrlRespCounts[frame.opcode] ?? 0) + 1;
+    _ctrlRespCounts[frame.opcode] = respCount;
+    if (shouldDropCtrlResp?.call(frame, respCount) ?? false) {
+      return;
+    }
     _emitDelayed(frame, Duration.zero);
   }
 
@@ -75,12 +90,27 @@ class _FaultOtaTransport implements OtaTransport {
   Future<void> sendControl(Uint8List frameBytes) async {
     final frame = OtaCtrlFrame.decode(frameBytes);
     sentCtrlOps.add(frame.opcode);
+    final sendCount = (_ctrlSendCounts[frame.opcode] ?? 0) + 1;
+    _ctrlSendCounts[frame.opcode] = sendCount;
+    if (shouldThrowOnCtrlSend?.call(frame, sendCount) ?? false) {
+      throw StateError('Simulated BLE OTA control write failure on ${frame.opcode}');
+    }
     if (frame.opcode == OtaOpcode.begin) {
+      if (rejectBeginWhenActive && _activeSim) {
+        _emitDelayed(
+          OtaCtrlFrame(OtaOpcode.result, frame.seq,
+              Uint8List.fromList([OtaStatus.busy.code])),
+          Duration.zero,
+        );
+        return;
+      }
+      _activeSim = true;
       _expectedSeqLegacy = 0;
       _receivedLegacy = 0;
       _activeLegacy = true;
     } else if (frame.opcode == OtaOpcode.abort ||
         frame.opcode == OtaOpcode.commit) {
+      _activeSim = false;
       _activeLegacy = false;
     }
     await inner.sendControl(frameBytes);
@@ -380,5 +410,181 @@ void main() {
     await ble.transferFirmware(firmwareBytes: fw, session: s2);
     await ble.verifyAndCommit();
     expect(sim.writtenBytes, fw);
+  });
+
+  test(
+      'OTA BEGIN timeout sends ABORT, preserves TimeoutException, and allows immediate retry',
+      () async {
+    final sim = SimulatedOtaTransport(
+        deviceModel: 'C4', chunkSize: 240, windowSize: 4);
+    final fault = _FaultOtaTransport(
+      inner: sim,
+      rejectBeginWhenActive: true,
+      shouldDropCtrlResp: (frame, count) =>
+          frame.opcode == OtaOpcode.info && count == 1,
+    );
+    addTearDown(fault.dispose);
+
+    final ble = BleOtaTransport(
+      fault,
+      ackTimeout: const Duration(milliseconds: 100),
+      maxRetries: 2,
+    );
+    final fw = Uint8List.fromList(
+        List<int>.generate(960, (i) => (i * 15 + 2) & 0xff));
+
+    await expectLater(
+      ble.begin(
+        sessionId: 101,
+        totalSize: fw.length,
+        sha256Bytes: Uint8List(32),
+        model: 'C4',
+        signatureBytes: Uint8List.fromList([1, 2, 3]),
+      ),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(fault.sentCtrlOps, [OtaOpcode.begin, OtaOpcode.abort]);
+    expect(fault.isActive, isFalse);
+
+    // Immediate retry must succeed rather than hitting OTA_ERR_BUSY.
+    final session = await ble.begin(
+      sessionId: 102,
+      totalSize: fw.length,
+      sha256Bytes: Uint8List(32),
+      model: 'C4',
+      signatureBytes: Uint8List.fromList([1, 2, 3]),
+    );
+    await ble.transferFirmware(firmwareBytes: fw, session: session);
+    await ble.verifyAndCommit();
+    expect(sim.writtenBytes, fw);
+  });
+
+  test(
+      'OTA BEGIN timeout preserves TimeoutException even when ABORT throws or times out',
+      () async {
+    // Case 1: ABORT write itself throws.
+    final sim1 = SimulatedOtaTransport(
+        deviceModel: 'C4', chunkSize: 240, windowSize: 4);
+    final fault1 = _FaultOtaTransport(
+      inner: sim1,
+      shouldDropCtrlResp: (f, count) => f.opcode == OtaOpcode.info && count == 1,
+      shouldThrowOnCtrlSend: (f, count) => f.opcode == OtaOpcode.abort,
+    );
+    addTearDown(fault1.dispose);
+    final ble1 = BleOtaTransport(
+      fault1,
+      ackTimeout: const Duration(milliseconds: 80),
+      maxRetries: 1,
+    );
+    await expectLater(
+      ble1.begin(
+        sessionId: 103,
+        totalSize: 960,
+        sha256Bytes: Uint8List(32),
+        model: 'C4',
+        signatureBytes: Uint8List.fromList([1, 2, 3]),
+      ),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(fault1.sentCtrlOps, [OtaOpcode.begin, OtaOpcode.abort]);
+
+    // Case 2: ABORT RESULT times out.
+    final sim2 = SimulatedOtaTransport(
+        deviceModel: 'C4', chunkSize: 240, windowSize: 4);
+    final fault2 = _FaultOtaTransport(
+      inner: sim2,
+      shouldDropCtrlResp: (f, count) =>
+          (f.opcode == OtaOpcode.info && count == 1) ||
+          f.opcode == OtaOpcode.result,
+    );
+    addTearDown(fault2.dispose);
+    final ble2 = BleOtaTransport(
+      fault2,
+      ackTimeout: const Duration(milliseconds: 80),
+      maxRetries: 1,
+    );
+    await expectLater(
+      ble2
+          .begin(
+            sessionId: 104,
+            totalSize: 960,
+            sha256Bytes: Uint8List(32),
+            model: 'C4',
+            signatureBytes: Uint8List.fromList([1, 2, 3]),
+          )
+          .timeout(const Duration(seconds: 2)),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(fault2.sentCtrlOps, [OtaOpcode.begin, OtaOpcode.abort]);
+  });
+
+  test('OTA explicit BUSY or model rejection on BEGIN does not send ABORT',
+      () async {
+    final sim = SimulatedOtaTransport(
+        deviceModel: 'C4', chunkSize: 240, windowSize: 4);
+    final fault = _FaultOtaTransport(
+      inner: sim,
+      rejectBeginWhenActive: true,
+    );
+    addTearDown(fault.dispose);
+
+    // Start an existing active session.
+    await fault.sendControl(
+      OtaCtrlFrame(
+        OtaOpcode.begin,
+        1,
+        encodeOtaBeginPayload(
+          sessionId: 201,
+          totalSize: 960,
+          sha256Bytes: Uint8List(32),
+          model: 'C4',
+          signatureBytes: Uint8List.fromList([1]),
+        ),
+      ).encode(),
+    );
+    fault.sentCtrlOps.clear();
+    expect(fault.isActive, isTrue);
+
+    final ble = BleOtaTransport(
+      fault,
+      ackTimeout: const Duration(milliseconds: 100),
+      maxRetries: 1,
+    );
+    await expectLater(
+      ble.begin(
+        sessionId: 202,
+        totalSize: 960,
+        sha256Bytes: Uint8List(32),
+        model: 'C4',
+        signatureBytes: Uint8List.fromList([1]),
+      ),
+      throwsA(predicate<OtaTransferException>(
+          (e) => e.status == OtaStatus.busy)),
+    );
+    expect(fault.sentCtrlOps, [OtaOpcode.begin]);
+    expect(fault.isActive, isTrue);
+
+    // Model rejection when idle also must not send ABORT.
+    final simIdle = SimulatedOtaTransport(
+        deviceModel: 'C3', chunkSize: 240, windowSize: 4);
+    final faultIdle = _FaultOtaTransport(inner: simIdle);
+    addTearDown(faultIdle.dispose);
+    final bleIdle = BleOtaTransport(
+      faultIdle,
+      ackTimeout: const Duration(milliseconds: 100),
+      maxRetries: 1,
+    );
+    await expectLater(
+      bleIdle.begin(
+        sessionId: 203,
+        totalSize: 960,
+        sha256Bytes: Uint8List(32),
+        model: 'C4',
+        signatureBytes: Uint8List.fromList([1]),
+      ),
+      throwsA(predicate<OtaTransferException>(
+          (e) => e.status == OtaStatus.modelIncompatible)),
+    );
+    expect(faultIdle.sentCtrlOps, [OtaOpcode.begin]);
   });
 }
