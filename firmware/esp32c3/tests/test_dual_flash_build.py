@@ -138,6 +138,98 @@ class PartitionValidationTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("Duplicate partition name" in e for e in report.errors))
 
+    def test_duplicate_data_ota_rejected_even_when_short_precedes_valid(self) -> None:
+        csv_path = self._write_csv(
+            "dup_otadata.csv",
+            """
+            nvs,      data, nvs,   0x9000,   0x6000,
+            otadata1, data, ota,   0xF000,   0x1000,
+            otadata2, data, ota,   0x10000,  0x2000,
+            phy_init, data, phy,   0x12000,  0x1000,
+            ota_0,    app,  ota_0, 0x20000,  0x1B0000,
+            ota_1,    app,  ota_1, 0x1D0000, 0x1B0000,
+            """,
+        )
+        report = vp.validate_partitions(csv_path, vp.FLASH_PROFILES["4mb"])
+        self.assertFalse(report.ok)
+        self.assertTrue(
+            any("Duplicate unique OTA partition (data/ota)" in e for e in report.errors)
+        )
+        self.assertTrue(
+            any("otadata1" in e and "smaller than required" in e for e in report.errors)
+        )
+
+    def test_duplicate_ota_0_rejected(self) -> None:
+        csv_path = self._write_csv(
+            "dup_ota0.csv",
+            """
+            nvs,      data, nvs,   0x9000,   0x6000,
+            otadata,  data, ota,   0xF000,   0x2000,
+            phy_init, data, phy,   0x11000,  0x1000,
+            ota_0a,   app,  ota_0, 0x20000,  0x100000,
+            ota_0b,   app,  ota_0, 0x120000, 0x120000,
+            ota_1,    app,  ota_1, 0x240000, 0x120000,
+            """,
+        )
+        report = vp.validate_partitions(csv_path, vp.FLASH_PROFILES["4mb"])
+        self.assertFalse(report.ok)
+        self.assertEqual(report.ota_slot_bytes, 0)
+        self.assertTrue(
+            any("Duplicate unique OTA partition (app/ota_0)" in e for e in report.errors)
+        )
+
+    def test_duplicate_ota_1_rejected(self) -> None:
+        csv_path = self._write_csv(
+            "dup_ota1.csv",
+            """
+            nvs,      data, nvs,   0x9000,   0x6000,
+            otadata,  data, ota,   0xF000,   0x2000,
+            phy_init, data, phy,   0x11000,  0x1000,
+            ota_0,    app,  ota_0, 0x20000,  0x120000,
+            ota_1a,   app,  ota_1, 0x140000, 0x100000,
+            ota_1b,   app,  ota_1, 0x240000, 0x120000,
+            """,
+        )
+        report = vp.validate_partitions(csv_path, vp.FLASH_PROFILES["4mb"])
+        self.assertFalse(report.ok)
+        self.assertEqual(report.ota_slot_bytes, 0)
+        self.assertTrue(
+            any("Duplicate unique OTA partition (app/ota_1)" in e for e in report.errors)
+        )
+
+    def test_short_otadata_rejected(self) -> None:
+        csv_path = self._write_csv(
+            "short_otadata.csv",
+            """
+            nvs,      data, nvs,   0x9000,   0x6000,
+            otadata,  data, ota,   0xF000,   0x1000,
+            phy_init, data, phy,   0x10000,  0x1000,
+            ota_0,    app,  ota_0, 0x20000,  0x1B0000,
+            ota_1,    app,  ota_1, 0x1D0000, 0x1B0000,
+            """,
+        )
+        report = vp.validate_partitions(csv_path, vp.FLASH_PROFILES["4mb"])
+        self.assertFalse(report.ok)
+        self.assertTrue(
+            any("otadata partition 'otadata'" in e and "smaller than required" in e for e in report.errors)
+        )
+
+    def test_multiple_nvs_partitions_allowed(self) -> None:
+        csv_path = self._write_csv(
+            "multi_nvs.csv",
+            """
+            nvs,       data, nvs,   0x9000,   0x6000,
+            nvs_user,  data, nvs,   0x12000,  0x6000,
+            otadata,   data, ota,   0xF000,   0x2000,
+            phy_init,  data, phy,   0x11000,  0x1000,
+            ota_0,     app,  ota_0, 0x20000,  0x1B0000,
+            ota_1,     app,  ota_1, 0x1D0000, 0x1B0000,
+            """,
+        )
+        report = vp.validate_partitions(csv_path, vp.FLASH_PROFILES["4mb"])
+        self.assertTrue(report.ok, report.errors)
+        self.assertEqual(report.ota_slot_bytes, 0x1B0000)
+
     def test_app_and_bootloader_size_limits(self) -> None:
         ok_app = self._write_bin("ok_app.bin", 0x1B0000)
         too_big_app = self._write_bin("big_app.bin", 0x1B0001)

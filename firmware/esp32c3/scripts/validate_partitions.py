@@ -35,6 +35,11 @@ VALID_DATA_SUBTYPES = {
     "spiffs",
     "littlefs",
 }
+UNIQUE_OTA_SUBTYPES = {
+    ("data", "ota"),
+    ("app", "ota_0"),
+    ("app", "ota_1"),
+}
 
 
 @dataclass(frozen=True)
@@ -253,7 +258,7 @@ def validate_partitions(
         )
 
     seen_names: Dict[str, int] = {}
-    by_subtype: Dict[Tuple[str, str], Partition] = {}
+    by_subtype: Dict[Tuple[str, str], List[Partition]] = {}
 
     for part in partitions:
         if part.name in seen_names:
@@ -273,6 +278,16 @@ def validate_partitions(
         elif part.ptype == "data" and part.subtype not in VALID_DATA_SUBTYPES:
             errors.append(
                 f"Partition '{part.name}': invalid data subtype '{part.subtype}'"
+            )
+
+        subtype_key = (part.ptype, part.subtype)
+        subtype_entries = by_subtype.setdefault(subtype_key, [])
+        subtype_entries.append(part)
+        if subtype_key in UNIQUE_OTA_SUBTYPES and len(subtype_entries) > 1:
+            first = subtype_entries[0]
+            errors.append(
+                f"Duplicate unique OTA partition ({part.ptype}/{part.subtype}): "
+                f"'{first.name}' (line {first.line_no}) and '{part.name}' (line {part.line_no})"
             )
 
         if part.size <= 0:
@@ -310,8 +325,6 @@ def validate_partitions(
                     f"Data partition '{part.name}': size 0x{part.size:X} is not 4KB (0x{DATA_ALIGN:X}) aligned"
                 )
 
-        by_subtype[(part.ptype, part.subtype)] = part
-
     # Check overlaps across all partitions sorted by offset.
     ordered = sorted(partitions, key=lambda p: (p.offset, p.end))
     for prev, curr in zip(ordered, ordered[1:]):
@@ -328,19 +341,21 @@ def validate_partitions(
         ("app", "ota_1"),
     ]
     for key in required_subtypes:
-        if key not in by_subtype:
+        if not by_subtype.get(key):
             errors.append(f"Missing required partition ({key[0]}/{key[1]})")
 
-    otadata = by_subtype.get(("data", "ota"))
-    if otadata is not None and otadata.size < MIN_OTADATA_SIZE:
-        errors.append(
-            f"otadata partition '{otadata.name}' size 0x{otadata.size:X} is smaller than required 0x{MIN_OTADATA_SIZE:X}"
-        )
+    for otadata in by_subtype.get(("data", "ota"), []):
+        if 0 < otadata.size < MIN_OTADATA_SIZE:
+            errors.append(
+                f"otadata partition '{otadata.name}' size 0x{otadata.size:X} is smaller than required 0x{MIN_OTADATA_SIZE:X}"
+            )
 
     ota_slot_bytes = 0
-    ota0 = by_subtype.get(("app", "ota_0"))
-    ota1 = by_subtype.get(("app", "ota_1"))
-    if ota0 is not None and ota1 is not None:
+    ota0_entries = by_subtype.get(("app", "ota_0"), [])
+    ota1_entries = by_subtype.get(("app", "ota_1"), [])
+    if len(ota0_entries) == 1 and len(ota1_entries) == 1:
+        ota0 = ota0_entries[0]
+        ota1 = ota1_entries[0]
         if ota0.size != ota1.size:
             errors.append(
                 f"Dual-OTA slot size mismatch: ota_0=0x{ota0.size:X}, ota_1=0x{ota1.size:X}"
