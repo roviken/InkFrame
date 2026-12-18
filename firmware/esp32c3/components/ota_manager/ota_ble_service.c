@@ -89,6 +89,8 @@ static const struct ble_gatt_svc_def gatt_svcs[] = {
     {0}
 };
 
+static void nimble_on_sync(void);
+
 static int gap_event_cb(struct ble_gap_event *event, void *arg) {
     (void)arg;
     switch (event->type) {
@@ -100,6 +102,7 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
         case BLE_GAP_EVENT_DISCONNECT:
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             ota_receiver_on_ble_disconnect();
+            nimble_on_sync();
             break;
         default:
             break;
@@ -108,11 +111,38 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
 }
 
 static void nimble_on_sync(void) {
+    const char *name = ble_svc_gap_device_name();
+    struct ble_hs_adv_fields fields = {0};
+    fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    fields.tx_pwr_lvl_is_present = 1;
+    fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
+    if (name && name[0] != '\0') {
+        fields.name = (uint8_t *)name;
+        fields.name_len = (uint8_t)strlen(name);
+        fields.name_is_complete = 1;
+    }
+    int rc = ble_gap_adv_set_fields(&fields);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "ble_gap_adv_set_fields failed: %d", rc);
+    }
+
+    struct ble_hs_adv_fields rsp_fields = {0};
+    rsp_fields.uuids128 = (ble_uuid128_t *)&gatt_ota_svc_uuid;
+    rsp_fields.num_uuids128 = 1;
+    rsp_fields.uuids128_is_complete = 1;
+    rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "ble_gap_adv_rsp_set_fields failed: %d", rc);
+    }
+
     struct ble_gap_adv_params adv_params = {0};
     adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
-    ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
-                      &adv_params, gap_event_cb, NULL);
+    rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
+                           &adv_params, gap_event_cb, NULL);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "ble_gap_adv_start failed: %d", rc);
+    }
 }
 
 static void nimble_host_task(void *param) {

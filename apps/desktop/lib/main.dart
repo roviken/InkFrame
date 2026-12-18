@@ -1,6 +1,11 @@
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'languages.dart';
 import 'package:ble_protocol/ble_protocol.dart';
+import 'package:ota_package/ota_package.dart';
+import 'package:universal_ble/universal_ble.dart';
+import 'ota/ota_downloader.dart';
+import 'ota/ota_service.dart';
+import 'ota/real_ble_ota_transport.dart';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'dart:async';
@@ -127,6 +132,15 @@ class _StudioState extends State<Studio> {
   bool connecting = false;
   DisplayProfile defaultProfile = DisplayProfile.c4;
   String firmware = '';
+  List<BleDevice> scannedBleDevices = [];
+  BleDevice? connectedBleDevice;
+  StreamSubscription<BleDevice>? scanSub;
+  Uint8List? otaIfwBytes;
+  String? otaPubKeyPem;
+  GitHubReleaseInfo? onlineRelease;
+  bool checkingUpdate = false;
+  OtaProgressState otaState = const OtaProgressState();
+  BleOtaTransport? activeOtaTransport;
   double printProgress = 0, otaProgress = 0;
   List<String> history = [];
   void update(VoidCallback callback) => setState(callback);

@@ -198,7 +198,7 @@ void ota_receiver_on_control(const uint8_t *buf, size_t len) {
             }
 
             esp_ota_handle_t handle = 0;
-            if (esp_ota_begin(next, OTA_WITH_SEQUENTIAL_WRITES, &handle) != ESP_OK) {
+            if (esp_ota_begin(next, OTA_SIZE_UNKNOWN, &handle) != ESP_OK) {
                 send_result(frame.seq, OTA_ERR_FLASH_WRITE);
                 return;
             }

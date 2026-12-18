@@ -57,6 +57,76 @@ extension Pages on _StudioState {
     if (ota || notify) toast(ota ? tr('模拟升级完成') : tr('模拟打印完成'));
   }
 
+  Future<void> startRealBleScan() async {
+    if (scanning) return;
+    update(() {
+      scanning = true;
+      scannedBleDevices = [];
+    });
+    try {
+      await scanSub?.cancel();
+      scanSub = UniversalBle.scanStream.listen((d) {
+        final name = d.name ?? '';
+        if (name.isEmpty) return;
+        if (!mounted) return;
+        final exists = scannedBleDevices.any((e) => e.deviceId == d.deviceId);
+        if (!exists) {
+          update(() => scannedBleDevices = [...scannedBleDevices, d]);
+        }
+      });
+      await UniversalBle.startScan();
+      await Future.delayed(const Duration(seconds: 4));
+      await UniversalBle.stopScan();
+    } catch (e) {
+      if (mounted) toast('BLE 扫描失败: $e');
+    } finally {
+      await scanSub?.cancel();
+      scanSub = null;
+      if (mounted) {
+        update(() {
+          scanning = false;
+          found = true;
+        });
+      }
+    }
+  }
+
+  Future<void> toggleRealBleDevice(BleDevice target) async {
+    if (connecting || busy) return;
+    connecting = true;
+    try {
+      if (connectedBleDevice?.deviceId == target.deviceId) {
+        await UniversalBle.disconnect(target.deviceId);
+        if (!mounted) return;
+        update(() {
+          connectedBleDevice = null;
+          connected = false;
+          device = null;
+        });
+        toast('已断开真实 BLE 设备');
+      } else {
+        if (connectedBleDevice != null) {
+          await UniversalBle.disconnect(connectedBleDevice!.deviceId);
+        }
+        await UniversalBle.connect(target.deviceId);
+        await UniversalBle.discoverServices(target.deviceId);
+        final info = await negotiate(DemoTransport(DisplayProfile.c4));
+        if (!mounted) return;
+        update(() {
+          connectedBleDevice = target;
+          connected = true;
+          device = info;
+          printProgress = otaProgress = 0;
+        });
+        toast('已连接 ${target.name ?? target.deviceId}');
+      }
+    } catch (e) {
+      if (mounted) toast('BLE 连接失败: $e');
+    } finally {
+      connecting = false;
+    }
+  }
+
   Widget devices() =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         panel(Row(children: [
@@ -67,21 +137,12 @@ extension Pages on _StudioState {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                 label(tr('蓝牙设备发现'), bold: true),
-                label(tr('演示模式 · 不会访问真实蓝牙设备'), color: muted, size: 12)
+                label('扫描并连接周围 InkFrame BLE 设备（ESP32-C3）',
+                    color: muted, size: 12)
               ])),
           button(
               scanning ? tr('扫描中…') : tr('开始扫描'),
-              scanning
-                  ? null
-                  : () async {
-                      update(() => scanning = true);
-                      await Future.delayed(const Duration(seconds: 1));
-                      if (mounted)
-                        update(() {
-                          scanning = false;
-                          found = true;
-                        });
-                    },
+              scanning ? null : startRealBleScan,
               primary: true)
         ])),
         gap,
@@ -90,55 +151,168 @@ extension Pages on _StudioState {
               tr('发现的设备'),
               scanning
                   ? tr('正在扫描')
-                  : found
-                      ? tr('1 台演示设备')
-                      : tr('等待扫描')),
+                  : '${scannedBleDevices.length} 台 BLE 设备'),
           gap,
-          if (found)
+          for (final d in scannedBleDevices) ...[
             Row(children: [
-              const Icon(Icons.developer_board, color: blue),
+              Icon(
+                Icons.bluetooth,
+                color: (d.name ?? '').startsWith('InkFrame') ? blue : muted,
+              ),
               gap,
               Expanded(
-                  child: label(tr('InkFrame_C3A7   ·   ESP32-C3   ·   演示'))),
-              button(connected ? tr('断开连接') : tr('连接'), connect)
-            ])
-          else
-            label(tr('开始扫描以查看演示设备'), color: muted)
+                  child: label(
+                      '${d.name ?? 'Unknown'}  ·  ${d.deviceId}  ${d.rssi != null ? '(${d.rssi} dBm)' : ''}')),
+              button(
+                connectedBleDevice?.deviceId == d.deviceId
+                    ? tr('断开连接')
+                    : tr('连接'),
+                () => toggleRealBleDevice(d),
+              )
+            ]),
+            const SizedBox(height: 6),
+          ],
+          if (scannedBleDevices.isEmpty)
+            label('点击“开始扫描”搜索周围 InkFrame BLE 设备', color: muted)
         ])),
         gap,
         panel(Column(children: [
-          if (!connected) ...[
-            heading(tr('演示设备面板'), tr('独立于作品')),
-            gap,
-            picker(models, DisplayProfile.values.indexOf(demoPanel),
-                (i) => update(() => demoPanel = DisplayProfile.values[i])),
-            gap
-          ],
-          heading(tr('设备状态'), connected ? tr('已连接') : tr('未连接')),
+          heading(
+              tr('设备状态'),
+              connectedBleDevice != null
+                  ? '${tr('已连接')} · ${connectedBleDevice!.name ?? connectedBleDevice!.deviceId}'
+                  : tr('未连接')),
           gap,
-          heading(tr('固件版本'), tr('v1.0.0 · 演示')),
+          heading(tr('固件版本'), connected ? 'v1.0.0' : tr('等待连接')),
           gap,
           heading(tr('屏幕类型'),
               device != null ? describe(device!.panel) : tr('等待连接')),
           gap,
-          heading(tr('电池状态'), tr('待设备上报')),
-          gap,
-          heading(tr('信号强度'), tr('待设备上报'))
+          heading(tr('信号强度'),
+              connectedBleDevice?.rssi != null ? '${connectedBleDevice!.rssi} dBm' : tr('等待连接'))
         ]))
       ]);
+  Future<void> checkOnlineOta() async {
+    if (checkingUpdate || busy) return;
+    update(() {
+      checkingUpdate = true;
+      otaState = const OtaProgressState(
+          stage: OtaStage.checkingUpdate, message: 'Checking GitHub Releases...');
+    });
+    try {
+      final rel = await OtaDownloader().fetchLatestRelease(
+          model: device?.panel.colors.id ?? 'C4');
+      if (!mounted) return;
+      update(() {
+        onlineRelease = rel;
+        otaState = OtaProgressState(
+          stage: OtaStage.idle,
+          message: rel != null
+              ? 'Found ${rel.tagName} (${rel.assetName})'
+              : 'No matching .ifw release found',
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      update(() {
+        otaState = OtaProgressState(
+            stage: OtaStage.failed,
+            message: 'Online check failed',
+            error: e.toString());
+      });
+    } finally {
+      if (mounted) update(() => checkingUpdate = false);
+    }
+  }
+
+  Future<void> runIfwOtaUpgrade({GitHubReleaseInfo? release}) async {
+    if (connectedBleDevice == null) {
+      toast('请先在设备页扫描并连接真实的 InkFrame BLE 设备');
+      return;
+    }
+    if (busy) return;
+    if (otaPubKeyPem == null || otaPubKeyPem!.isEmpty) {
+      toast('请先选择验签公钥 (.pem)');
+      return;
+    }
+    if (release == null && otaIfwBytes == null) {
+      toast('请先选择 .ifw 固件包');
+      return;
+    }
+    final realTransport = RealBleOtaTransport(connectedBleDevice!.deviceId);
+    try {
+      final verifier = EcdsaP256Verifier.fromPem(otaPubKeyPem!);
+      final service = OtaService(verifier: verifier);
+      final model = device?.panel.colors.id ?? 'C4';
+
+      await realTransport.prepare();
+      final transport = BleOtaTransport(realTransport);
+      activeOtaTransport = transport;
+
+      void onState(OtaProgressState st) {
+        if (!mounted) return;
+        update(() {
+          otaState = st;
+          otaProgress = st.progress;
+        });
+      }
+
+      if (release != null) {
+        await service.upgradeFromOnlineRelease(
+          release: release,
+          transport: transport,
+          expectedModel: model,
+          onState: onState,
+        );
+      } else {
+        await service.upgradeFromLocalIfw(
+          ifwBytes: otaIfwBytes!,
+          transport: transport,
+          expectedModel: model,
+          onState: onState,
+        );
+      }
+      if (mounted) toast('OTA 升级完成');
+    } catch (e) {
+      if (mounted) toast('OTA 失败: $e');
+    } finally {
+      await realTransport.dispose();
+      activeOtaTransport = null;
+    }
+  }
+
   Widget ota() =>
       panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        heading('InkFrame Firmware', 'ESP32-C3   ·   BLE'),
+        heading('InkFrame Firmware', 'ESP32-C3   ·   BLE OTA'),
         gap,
-        label(tr('演示模式仅展示升级进度，不会上传文件或写入设备。'), color: muted),
+        label(
+            '支持本地 .ifw 固件包验签与真实 BLE OTA 传输，也可从 GitHub Releases 检查更新。',
+            color: muted),
         gap,
-        heading(tr('当前版本'), tr('v1.0.0 · 演示')),
+        heading(tr('当前版本'), 'v1.0.0 · 4MB Dual-OTA'),
         gap,
         const Divider(color: line),
         gap,
         Row(children: [
           Expanded(
-              child: label(firmware.isEmpty ? tr('请选择 .ifw 或 .bin 固件文件') : firmware)),
+              child: label(onlineRelease != null
+                  ? '${onlineRelease!.tagName} · ${onlineRelease!.assetName}'
+                  : 'GitHub Releases 在线检查')),
+          button('检查更新',
+              checkingUpdate || busy ? null : checkOnlineOta),
+          if (onlineRelease != null) ...[
+            const SizedBox(width: 8),
+            button('在线升级',
+                busy ? null : () => runIfwOtaUpgrade(release: onlineRelease),
+                primary: true),
+          ],
+        ]),
+        gap,
+        Row(children: [
+          Expanded(
+              child: label(firmware.isEmpty
+                  ? '请选择 .ifw 或 .bin 固件文件'
+                  : firmware)),
           button(
               tr('选择固件'),
               busy
@@ -148,27 +322,71 @@ extension Pages on _StudioState {
                         XTypeGroup(
                             label: tr('Firmware'), extensions: ['ifw', 'bin'])
                       ]);
-                      if (file != null && mounted)
+                      if (file != null && mounted) {
+                        final bytes = await file.readAsBytes();
+                        if (!mounted) return;
                         update(() {
                           firmware = file.name;
+                          otaIfwBytes =
+                              file.name.toLowerCase().endsWith('.ifw')
+                                  ? bytes
+                                  : null;
                           otaProgress = 0;
+                          otaState = const OtaProgressState();
                         });
-                    })
+                      }
+                    }),
+          const SizedBox(width: 8),
+          button(
+              otaPubKeyPem == null ? '选择公钥 (.pem)' : '已加载公钥',
+              busy
+                  ? null
+                  : () async {
+                      final keyFile = await openFile(acceptedTypeGroups: [
+                        XTypeGroup(label: 'PEM Public Key', extensions: ['pem'])
+                      ]);
+                      if (keyFile != null && mounted) {
+                        final pem = await keyFile.readAsString();
+                        if (!mounted) return;
+                        update(() => otaPubKeyPem = pem);
+                      }
+                    }),
         ]),
         gap,
         LinearProgressIndicator(value: otaProgress),
+        if (otaState.message.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          label(
+            otaState.error != null
+                ? '${otaState.message}: ${otaState.error}'
+                : '[${otaState.stage.name}] ${otaState.message}',
+            color: otaState.stage == OtaStage.failed ? Colors.red : muted,
+          ),
+        ],
+        if (otaState.manifest != null) ...[
+          const SizedBox(height: 4),
+          label(
+            'IFW: ${otaState.manifest!.model} v${otaState.manifest!.firmwareVersion} · ${otaState.manifest!.firmwareSize} B · ${otaState.manifest!.display.driver}',
+            color: muted,
+          ),
+        ],
         gap,
         Wrap(
             spacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              button(tr('模拟升级'),
-                  !busy && firmware.isNotEmpty ? () => simulate(true) : null,
+              button('开始 IFW 升级',
+                  !busy && otaIfwBytes != null ? () => runIfwOtaUpgrade() : null,
                   primary: true),
-              if (!connected) button(tr('连接设备'), () => update(() => page = 3)),
+              if (busy && activeOtaTransport != null) ...[
+                button('暂停', () => activeOtaTransport?.requestPause()),
+                button('中止', () => activeOtaTransport?.requestAbort()),
+              ],
+              if (connectedBleDevice == null)
+                button(tr('连接设备'), () => update(() => page = 3)),
               label(
                   otaProgress == 1
-                      ? tr('模拟升级完成')
+                      ? '升级完成'
                       : '${(otaProgress * 100).round()}%',
                   color: muted)
             ])
