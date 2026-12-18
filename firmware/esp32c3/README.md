@@ -14,9 +14,20 @@ v1.0.0 是目标版本。本工程处于台架准备阶段，未启用 Wi-Fi。�
 
 ## 复验
 
-ESP-IDF v5.5.3 环境中在本目录执行以下命令，目标由 CMake 固定为 esp32c3。
+ESP-IDF v5.5.3 环境中在本目录使用统一构建入口，显式组合 `sdkconfig.defaults` 与对应容量配置（`sdkconfig.defaults.4mb` / `sdkconfig.defaults.8mb`），并隔离构建目录与 `sdkconfig`：
 
-    idf.py build
+    python3 scripts/build.py --flash 4mb
+    python3 scripts/build.py --flash 8mb
+    python3 scripts/build.py --flash all
+
+- 4MB 产物位于 `build/4mb/`（`inkframe.bin`、`bootloader/bootloader.bin`、`partition_table/partition-table.bin`、`sdkconfig`、`build-info.json`）。
+- 8MB 产物位于 `build/8mb/`，与 4MB 构建完全隔离，不会在工程根目录写入共享 `sdkconfig`。
+- 构建完成后自动校验生成的 `sdkconfig`、Bootloader 大小（<= 32 KB）、双 OTA 分区对齐/无重叠/不超容量及应用镜像大小。
+- 仅校验配置组合与分区表（无需 ESP-IDF）：`python3 scripts/build.py --flash all --skip-build`，或运行回归测试 `python3 -m unittest discover -s tests -p "test_*.py" -v`。
+
+如需直接调用 `idf.py`，也请显式指定容量与隔离目录，例如：
+
+    idf.py -B build/4mb -DINKFRAME_FLASH_SIZE=4mb build
 
 主机测试从仓库根目录执行，亦见 CI。
 
@@ -28,14 +39,14 @@ ESP-IDF v5.5.3 环境中在本目录执行以下命令，目标由 CMake 固定�
 
 ## 实屏测试构建
 
-在本目录使用 ESP-IDF v5.5.3。为避免 CMake 缓存沿用测试模式，三种构建分别指定目录。
+在本目录使用 ESP-IDF v5.5.3。为避免 CMake 缓存与 `sdkconfig` 沿用测试模式或容量配置，请通过 `--panel-test` 隔离到 `build/<flash>-<mode>`（以 4MB 为例）：
 
-    idf.py -B build/bars -DINKFRAME_PANEL_TEST=bars build
-    idf.py -B build/clear -DINKFRAME_PANEL_TEST=clear build
-    idf.py -B build/default -DINKFRAME_PANEL_TEST=disabled build
+    python3 scripts/build.py --flash 4mb --panel-test bars
+    python3 scripts/build.py --flash 4mb --panel-test clear
+    python3 scripts/build.py --flash 4mb --panel-test disabled
 
-每种构建的应用镜像均为对应目录下的 inkframe.bin。两个测试版本每次启动均执行一次复位、初始化、刷新和休眠。默认版本不访问屏幕。测试前核对[接线表](HARDWARE.md)、模组型号、实际 Flash 和端口。测试镜像仅用于台架，不发布为 OTA 包。
+每种构建的应用镜像均为对应目录下的 `inkframe.bin`。两个测试版本每次启动均执行一次复位、初始化、刷新和休眠。默认版本不访问屏幕。测试前核对[接线表](HARDWARE.md)、模组型号、实际 Flash 和端口。测试镜像仅用于台架，不发布为 OTA 包。
 
 先测 bars，目视应为从左到右黑、白、黄、红四条等宽竖条。再测 clear，应整屏白色。重新启动 bars 验证唤醒。记录刷新时长、残影及日志。BUSY 持续低电平将超时退出，检查供电、接线和极性。仅在实测验收后启用日常打印。
 
-本次验证结果：ESP-IDF v5.5.3 编译通过，生成 build/inkframe.bin。未烧录。默认构建参数中的 2 MB 未经实测，不能作为分区依据。
+说明：正式烧录与发布前仍须通过 `esptool.py flash_id` 与运行时 `esp_flash_get_size()` 核对目标板卡的实际物理 Flash 容量（4MB / 8MB）。
