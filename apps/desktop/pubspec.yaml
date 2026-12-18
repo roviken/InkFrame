@@ -1,0 +1,21 @@
+name: inkframe_studio
+publish_to: none
+version: 0.2.0+2
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  file_selector: ^1.0.3
+  inkframe_engine:
+    path: ../../packages/image-engine
+  desktop_drop: 0.5.0
+  pasteboard: 0.3.0
+  qr: 3.0.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/inkframe.png
