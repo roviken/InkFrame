@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 // Keep compatibility with Flutter SDKs before Material was split out.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -21,12 +21,16 @@ class EditorScreen extends StatefulWidget {
   final MobileStudioController ctrl;
   final VoidCallback onPickImage;
   final ValueChanged<String> onToast;
+  @visibleForTesting
+  final Future<ui.Image> Function(Uint8List rgba, int width, int height)?
+      rgbaDecoder;
 
   const EditorScreen({
     super.key,
     required this.ctrl,
     required this.onPickImage,
     required this.onToast,
+    this.rgbaDecoder,
   });
 
   @override
@@ -38,6 +42,8 @@ class _EditorScreenState extends State<EditorScreen> {
   ui.Image? _composedImage;
   Uint8List? _lastPreviewBytes;
   Uint8List? _lastComposedBytes;
+  int _previewDecodeToken = 0;
+  int _composedDecodeToken = 0;
   _EditorPanelTab _activeTab = _EditorPanelTab.adjust;
   _PreviewViewMode _viewMode = _PreviewViewMode.epaper;
   String? _draggingLayerId;
@@ -49,7 +55,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _syncImages();
     if (widget.ctrl.previewRgba == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.ctrl.previewRgba == null) {
+        if (mounted &&
+            widget.ctrl.previewRgba == null &&
+            !widget.ctrl.rendering) {
           widget.ctrl.recomputePreview();
         }
       });
@@ -57,52 +65,111 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant EditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.ctrl, widget.ctrl)) {
+      oldWidget.ctrl.removeListener(_onControllerChanged);
+      widget.ctrl.addListener(_onControllerChanged);
+      _previewDecodeToken++;
+      _composedDecodeToken++;
+      _lastPreviewBytes = null;
+      _lastComposedBytes = null;
+      _previewImage?.dispose();
+      _previewImage = null;
+      _composedImage?.dispose();
+      _composedImage = null;
+      _syncImages();
+    }
+  }
+
+  @override
   void dispose() {
+    _previewDecodeToken++;
+    _composedDecodeToken++;
     widget.ctrl.removeListener(_onControllerChanged);
     _previewImage?.dispose();
+    _previewImage = null;
     _composedImage?.dispose();
+    _composedImage = null;
     super.dispose();
   }
 
   void _onControllerChanged() {
     if (mounted) {
-      setState(() {});
       _syncImages();
+      setState(() {});
     }
   }
 
-  Future<void> _syncImages() async {
+  void _syncImages() {
     final c = widget.ctrl;
+    final profile = c.renderedProfile ?? c.artwork.profile;
+    final w = profile.width;
+    final h = profile.height;
     final pBytes = c.previewRgba;
     final cBytes = c.composedRgba;
-    final w = c.artwork.profile.width;
-    final h = c.artwork.profile.height;
 
-    if (pBytes != null && !identical(pBytes, _lastPreviewBytes)) {
-      _lastPreviewBytes = pBytes;
-      final img = await rgbaToUiImage(pBytes, w, h);
-      if (!mounted) {
-        img.dispose();
-        return;
-      }
-      setState(() {
+    if (pBytes == null) {
+      if (_lastPreviewBytes != null || _previewImage != null) {
+        _previewDecodeToken++;
+        _lastPreviewBytes = null;
         _previewImage?.dispose();
-        _previewImage = img;
-      });
+        _previewImage = null;
+      }
+    } else if (!identical(pBytes, _lastPreviewBytes)) {
+      _lastPreviewBytes = pBytes;
+      final token = ++_previewDecodeToken;
+      _decodePreviewImage(pBytes, w, h, token);
     }
 
-    if (cBytes != null && !identical(cBytes, _lastComposedBytes)) {
-      _lastComposedBytes = cBytes;
-      final img = await rgbaToUiImage(cBytes, w, h);
-      if (!mounted) {
-        img.dispose();
-        return;
-      }
-      setState(() {
+    if (cBytes == null) {
+      if (_lastComposedBytes != null || _composedImage != null) {
+        _composedDecodeToken++;
+        _lastComposedBytes = null;
         _composedImage?.dispose();
-        _composedImage = img;
-      });
+        _composedImage = null;
+      }
+    } else if (!identical(cBytes, _lastComposedBytes)) {
+      _lastComposedBytes = cBytes;
+      final token = ++_composedDecodeToken;
+      _decodeComposedImage(cBytes, w, h, token);
     }
+  }
+
+  Future<void> _decodePreviewImage(
+    Uint8List bytes,
+    int width,
+    int height,
+    int token,
+  ) async {
+    final img =
+        await (widget.rgbaDecoder ?? rgbaToUiImage)(bytes, width, height);
+    if (!mounted || token != _previewDecodeToken) {
+      img.dispose();
+      return;
+    }
+    setState(() {
+      _previewImage?.dispose();
+      _previewImage = img;
+    });
+  }
+
+  Future<void> _decodeComposedImage(
+    Uint8List bytes,
+    int width,
+    int height,
+    int token,
+  ) async {
+    final img =
+        await (widget.rgbaDecoder ?? rgbaToUiImage)(bytes, width, height);
+    if (!mounted || token != _composedDecodeToken) {
+      img.dispose();
+      return;
+    }
+    setState(() {
+      _composedImage?.dispose();
+      _composedImage = img;
+    });
   }
 
   Future<void> _sendToDevice() async {

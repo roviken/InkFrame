@@ -499,23 +499,27 @@ Future<ui.Image> decodeMobileSourceImage(MobileArtwork art) async {
     return renderMobileTemplateImage(art.templateId ?? 0);
   }
   final buffer = await ui.ImmutableBuffer.fromUint8List(art.sourceBytes!);
-  final codec = await ui.instantiateImageCodecWithSize(
-    buffer,
-    getTargetSize: (w, h) {
-      final ratio = math.min(
-        1.0,
-        math.min(8192 / math.max(w, h), math.sqrt(24000000 / (w * h))),
-      );
-      return ui.TargetImageSize(
-        width: math.max(1, (w * ratio).round()),
-        height: math.max(1, (h * ratio).round()),
-      );
-    },
-  );
   try {
-    return (await codec.getNextFrame()).image;
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (w, h) {
+        final ratio = math.min(
+          1.0,
+          math.min(8192 / math.max(w, h), math.sqrt(24000000 / (w * h))),
+        );
+        return ui.TargetImageSize(
+          width: math.max(1, (w * ratio).round()),
+          height: math.max(1, (h * ratio).round()),
+        );
+      },
+    );
+    try {
+      return (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
   } finally {
-    codec.dispose();
+    buffer.dispose();
   }
 }
 
