@@ -1,0 +1,13 @@
+#ifndef INKFRAME_OTA_PUBKEY_H
+#define INKFRAME_OTA_PUBKEY_H
+
+/* Replace with production ECDSA P-256 public key PEM before release signing. */
+#ifndef INKFRAME_RELEASE_PUBKEY_PEM
+#define INKFRAME_RELEASE_PUBKEY_PEM \
+    "-----BEGIN PUBLIC KEY-----\n" \
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n" \
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n" \
+    "-----END PUBLIC KEY-----\n"
+#endif
+
+#endif

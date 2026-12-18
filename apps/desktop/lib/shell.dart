@@ -18,9 +18,12 @@ const icons = [
 const gap = SizedBox(width: 12, height: 12);
 
 Widget label(String s,
-        {double size = 13, Color color = ink, bool bold = false}) =>
+        {double size = 13,
+        Color color = ink,
+        bool bold = false,
+        int lines = 1}) =>
     Text(s,
-        maxLines: 1,
+        maxLines: lines,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
             color: color,
@@ -70,7 +73,8 @@ Widget button(String text, VoidCallback? action,
           Icon(icon, size: 16, color: color),
           const SizedBox(width: 5)
         ],
-        label(text, size: 12, color: color, bold: primary)
+        Flexible(
+            child: label(text, size: 12, color: color, bold: primary, lines: 2))
       ]));
 }
 
@@ -100,7 +104,7 @@ Widget picker(List<String> values, int index, ValueChanged<int> select) =>
 extension Shell on _StudioState {
   Widget sidebar(bool compact) {
     Widget item(int i) => Tooltip(
-        message: compact ? names[i] : '',
+        message: compact ? tr(names[i]) : '',
         child: TextButton(
             style: TextButton.styleFrom(
                 backgroundColor: page == i ? const Color(0xffe2ebff) : null,
@@ -117,8 +121,11 @@ extension Shell on _StudioState {
                   Icon(icons[i], size: 18),
                   if (!compact) ...[
                     gap,
-                    label(names[i],
-                        color: page == i ? blue : ink, bold: page == i)
+                    Flexible(
+                        child: label(tr(names[i]),
+                            lines: 2,
+                            color: page == i ? blue : ink,
+                            bold: page == i))
                   ]
                 ])));
     Widget group(String s) => Padding(
@@ -129,11 +136,11 @@ extension Shell on _StudioState {
     return ColoredBox(
         color: const Color(0xfff9f9fb),
         child: ListView(padding: EdgeInsets.all(compact ? 7 : 14), children: [
-          group('CREATE'),
+          group(tr('CREATE')),
           item(0),
           item(1),
           item(2),
-          group('HARDWARE'),
+          group(tr('HARDWARE')),
           item(3),
           item(4),
           gap,
@@ -147,7 +154,7 @@ extension Shell on _StudioState {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                         label('InkFrame_C3A7', size: 12, bold: true),
-                        label(connected ? '● 已连接 · 演示' : '● 未连接 · 演示',
+                        label(connected ? tr('● 已连接 · 演示') : tr('● 未连接 · 演示'),
                             color: connected ? green : muted, size: 11)
                       ]))
                 ]),
@@ -184,15 +191,16 @@ extension Shell on _StudioState {
             label(' Studio', color: muted, size: 16),
             if (width > 620) ...[
               label('    /    ', color: muted),
-              label(page == 0 ? '创作工作台' : names[page], color: muted, size: 12)
+              label(page == 0 ? tr('创作工作台') : tr(names[page]),
+                  color: muted, size: 12)
             ],
             const Spacer(),
             if (width > 840) ...[
-              label(saved ? '本地项目 · 已保存' : '本地项目 · 未保存',
+              label(saved ? tr('本地项目 · 已保存') : tr('本地项目 · 未保存'),
                   color: muted, size: 12),
               gap
             ],
-            button(saving ? '保存中…' : '保存作品',
+            button(saving ? tr('保存中…') : tr('保存作品'),
                 ready && !saving ? () => save() : null),
             gap,
             const CircleAvatar(
@@ -216,17 +224,17 @@ extension Shell on _StudioState {
                       panel(
                           Row(children: [
                             Expanded(
-                                child:
-                                    label(names[page], bold: true, size: 15)),
+                                child: label(tr(names[page]),
+                                    bold: true, size: 15)),
                             if (page == 0) ...[
                               button(
-                                  '新建画布',
+                                  tr('新建画布'),
                                   () => replace(Artwork()
                                     ..template = -1
-                                    ..name = '未命名'
+                                    ..name = tr('未命名')
                                     ..profile = defaultProfile)),
                               gap,
-                              button('导入图片', importImage,
+                              button(tr('导入图片'), importImage,
                                   icon: Icons.add, primary: true)
                             ]
                           ]),
@@ -249,10 +257,11 @@ extension Shell on _StudioState {
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Row(children: [
             label('●  ', color: green),
-            label('InkFrame Studio     Local Workspace',
+            label(tr('InkFrame Studio     Local Workspace'),
                 color: muted, size: 11),
             const Spacer(),
-            label(connected ? '演示设备已连接' : '准备就绪', color: muted, size: 11)
+            label(connected ? tr('演示设备已连接') : tr('准备就绪'),
+                color: muted, size: 11)
           ]))
     ]));
   }

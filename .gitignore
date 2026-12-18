@@ -10,6 +10,9 @@
 *.log
 firmware/esp32c3/sdkconfig*
 !firmware/esp32c3/sdkconfig.defaults
+!firmware/esp32c3/sdkconfig.defaults.*
+__pycache__/
+*.pyc
 firmware/esp32c3/managed_components/
 /.local/
 /tools/brand/node_modules/

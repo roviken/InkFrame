@@ -1,3 +1,5 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'languages.dart';
 import 'package:ble_protocol/ble_protocol.dart';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
@@ -25,33 +27,67 @@ part 'collection.dart';
 
 void main() => runApp(const InkFrameStudio());
 
-class InkFrameStudio extends StatelessWidget {
+class InkFrameStudio extends StatefulWidget {
   final bool persistent;
   const InkFrameStudio({super.key, this.persistent = true});
   @override
+  State<InkFrameStudio> createState() => _AppState();
+}
+
+class _AppState extends State<InkFrameStudio> {
+  StudioLanguage language = StudioLanguage.simplified;
+  void select(StudioLanguage value) {
+    if (value != language) setState(() => language = value);
+  }
+
+  @override
   Widget build(BuildContext context) => MaterialApp(
+      locale: language.locale,
+      supportedLocales: StudioLanguage.values.map((v) => v.locale),
+      // Keep compatibility with Flutter SDKs before Material was split out.
+      // ignore: deprecated_member_use
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       title: 'InkFrame Studio',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
           scaffoldBackgroundColor: bg,
-          fontFamilyFallback: const ['Microsoft YaHei', 'PingFang SC'],
+          fontFamilyFallback: switch (language) {
+            StudioLanguage.japanese => const ['Yu Gothic UI', 'Hiragino Sans'],
+            StudioLanguage.korean => const [
+                'Malgun Gothic',
+                'Apple SD Gothic Neo'
+              ],
+            StudioLanguage.traditional => const [
+                'Microsoft JhengHei',
+                'PingFang TC'
+              ],
+            _ => const ['Microsoft YaHei', 'PingFang SC']
+          },
           colorScheme: ColorScheme.fromSeed(seedColor: blue)
               .copyWith(primary: blue, surface: Colors.white),
           sliderTheme: const SliderThemeData(
               trackHeight: 4,
               thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7),
               overlayShape: RoundSliderOverlayShape(overlayRadius: 13))),
-      home: Studio(persistent));
+      home: Studio(widget.persistent, onLanguage: select));
 }
 
 class Studio extends StatefulWidget {
   final bool persistent;
-  const Studio(this.persistent, {super.key});
+  final ValueChanged<StudioLanguage>? onLanguage;
+  const Studio(this.persistent, {super.key, this.onLanguage});
   @override
   State<Studio> createState() => _StudioState();
 }
 
 class _StudioState extends State<Studio> {
+  StudioLanguage language = StudioLanguage.simplified;
+  String tr(String key, [Object? a, Object? b]) => language.text(key, a, b);
+  void setLanguage(StudioLanguage value) {
+    language = value;
+    widget.onLanguage?.call(value);
+  }
+
   bool draggingFile = false,
       snap = true,
       draggingLayer = false,
@@ -136,18 +172,18 @@ class _StudioState extends State<Studio> {
     final choice = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-                title: const Text('保留当前作品？'),
-                content: const Text('当前修改还没有保存到作品历史。'),
+                title: Text(tr('保留当前作品？')),
+                content: Text(tr('当前修改还没有保存到作品历史。')),
                 actions: [
-                  button('取消', () => Navigator.pop(ctx)),
-                  button('放弃修改', () => Navigator.pop(ctx, 'discard')),
-                  button('保存作品', () => Navigator.pop(ctx, 'save'),
+                  button(tr('取消'), () => Navigator.pop(ctx)),
+                  button(tr('放弃修改'), () => Navigator.pop(ctx, 'discard')),
+                  button(tr('保存作品'), () => Navigator.pop(ctx, 'save'),
                       primary: true)
                 ]));
     if (!mounted) return false;
     if (choice == 'save') {
       if (!ready || saving) {
-        toast('正在生成预览或保存，请稍后重试');
+        toast(tr('正在生成预览或保存，请稍后重试'));
         return false;
       }
       await save();
@@ -170,6 +206,8 @@ class _StudioState extends State<Studio> {
       final db = library = await Library.open();
       if (await db.file('settings').exists()) {
         final settings = await db.read('settings');
+        if (!mounted) return;
+        setLanguage(StudioLanguage.parse(settings['locale']));
         autoSave = settings['auto'];
         notify = settings['notify'];
         defaultProfile = DisplayProfile.resolve(settings['profile']);
@@ -193,7 +231,7 @@ class _StudioState extends State<Studio> {
         render(dirty: false);
       }
     } catch (_) {
-      toast('本地工作区读取失败，仍可编辑和导出');
+      toast(tr('本地工作区读取失败，仍可编辑和导出'));
     }
   }
 
@@ -221,7 +259,7 @@ class _StudioState extends State<Studio> {
       render(dirty: !restoring, record: false);
       saved = fromHistory;
     } catch (_) {
-      toast('无法打开图片，请检查文件格式');
+      toast(tr('无法打开图片，请检查文件格式'));
     }
   }
 
@@ -274,7 +312,7 @@ class _StudioState extends State<Studio> {
           ready = true;
         });
       } catch (_) {
-        if (id == revision) toast('预览生成失败，请重新调整');
+        if (id == revision) toast(tr('预览生成失败，请重新调整'));
       }
     });
   }
@@ -287,7 +325,7 @@ class _StudioState extends State<Studio> {
       draftRevision = start;
       return start == revision;
     } catch (_) {
-      toast('草稿保存失败');
+      toast(tr('草稿保存失败'));
       return false;
     }
   }
@@ -309,7 +347,7 @@ class _StudioState extends State<Studio> {
             ]);
         if (target == null) return;
         await File(target.path).writeAsBytes(bytes);
-        toast('已导出 ${art.profile.display.resolution} PNG');
+        toast(tr('已导出 {0} PNG', art.profile.display.resolution));
         return;
       }
       final versionName = art.name;
@@ -332,9 +370,9 @@ class _StudioState extends State<Studio> {
         draftRevision = -1;
         await saveDraft();
       }
-      toast('作品已保存到本地历史');
+      toast(tr('作品已保存到本地历史'));
     } catch (_) {
-      toast('保存失败，请检查磁盘和文件权限');
+      toast(tr('保存失败，请检查磁盘和文件权限'));
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -342,8 +380,8 @@ class _StudioState extends State<Studio> {
 
   Future<void> importImage() async {
     try {
-      final file = await openFile(acceptedTypeGroups: const [
-        XTypeGroup(label: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'])
+      final file = await openFile(acceptedTypeGroups: [
+        XTypeGroup(label: tr('图片'), extensions: ['png', 'jpg', 'jpeg', 'webp'])
       ]);
       if (file == null) return;
       final bytes = await file.readAsBytes();
@@ -354,7 +392,7 @@ class _StudioState extends State<Studio> {
           ..bytes = bytes
           ..template = null);
     } catch (_) {
-      toast('图片读取失败');
+      toast(tr('图片读取失败'));
     }
   }
 

@@ -218,9 +218,9 @@ extension CanvasEditor on _StudioState {
                                           ? old
                                           : next)
                                 ],
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                     counterText: '',
-                                    hintText: '输入文字',
+                                    hintText: tr('输入文字'),
                                     isDense: true,
                                     contentPadding: EdgeInsets.all(10),
                                     border: InputBorder.none),
@@ -231,7 +231,7 @@ extension CanvasEditor on _StudioState {
                                 },
                                 onFieldSubmitted: (_) => finishTyping())),
                         IconButton(
-                            tooltip: '完成输入',
+                            tooltip: tr('完成输入'),
                             icon:
                                 const Icon(Icons.check, color: blue, size: 18),
                             onPressed: finishTyping)
@@ -243,12 +243,12 @@ extension CanvasEditor on _StudioState {
   Widget framingTools() {
     final layer = selected;
     if (view == 2)
-      return label('切换到原图或对比视图，可直接拖动和缩放图片。', size: 12, color: muted);
+      return label(tr('切换到原图或对比视图，可直接拖动和缩放图片。'), size: 12, color: muted);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        label('取景', bold: true, size: 12),
+        label(tr('取景'), bold: true, size: 12),
         IconButton(
-            tooltip: '缩小图片',
+            tooltip: tr('缩小图片'),
             onPressed: () => zoomPhoto(art.zoom / 1.2),
             icon: const Icon(Icons.remove, size: 17)),
         Expanded(
@@ -259,13 +259,13 @@ extension CanvasEditor on _StudioState {
                 value: math.log(art.zoom) / math.ln2,
                 onChanged: (v) => zoomPhoto(math.pow(2, v).toDouble()))),
         IconButton(
-            tooltip: '放大图片',
+            tooltip: tr('放大图片'),
             onPressed: () => zoomPhoto(art.zoom * 1.2),
             icon: const Icon(Icons.add, size: 17)),
         SizedBox(
             width: 54,
             child: label('${(art.zoom * 100).round()}%', size: 12, bold: true)),
-        button('铺满裁切', () {
+        button(tr('铺满裁切'), () {
           art.resetFrame(1);
           render();
         }, flat: true),
@@ -277,16 +277,16 @@ extension CanvasEditor on _StudioState {
             spacing: 4,
             children: [
               if (layer.isText)
-                button('编辑文字', () => update(() => editing = true),
+                button(tr('编辑文字'), () => update(() => editing = true),
                     icon: Icons.edit_outlined, flat: true),
               IconButton(
-                  tooltip: layer.isText ? '缩小文字' : '缩小元素',
+                  tooltip: layer.isText ? tr('缩小文字') : tr('缩小元素'),
                   onPressed: () => resizeText(layer,
                       layer.size - (layer.isQr ? layer.qr.moduleCount + 8 : 2)),
                   icon: const Icon(Icons.text_decrease, size: 17)),
               label('${layer.size.round()} px', size: 12),
               IconButton(
-                  tooltip: layer.isText ? '放大文字' : '放大元素',
+                  tooltip: layer.isText ? tr('放大文字') : tr('放大元素'),
                   onPressed: () => resizeText(layer,
                       layer.size + (layer.isQr ? layer.qr.moduleCount + 8 : 2)),
                   icon: const Icon(Icons.text_increase, size: 17)),
@@ -307,7 +307,7 @@ extension CanvasEditor on _StudioState {
                                   color: color == layer.color ? blue : line,
                                   width: 2)))),
               IconButton(
-                  tooltip: layer.isText ? '删除文字' : '删除元素',
+                  tooltip: layer.isText ? tr('删除文字') : tr('删除元素'),
                   icon: const Icon(Icons.delete_outline, size: 18),
                   onPressed: () {
                     art.texts.remove(layer);
@@ -316,7 +316,7 @@ extension CanvasEditor on _StudioState {
                     edits.endGroup();
                     render();
                   }),
-              button('完成', () {
+              button(tr('完成'), () {
                 finishTyping();
                 update(() => selected = null);
               }, flat: true)
@@ -324,8 +324,8 @@ extension CanvasEditor on _StudioState {
       ],
       Text(
           layer == null
-              ? '滚轮缩放图片，拖动背景取景。画布边缘即导出范围。'
-              : '拖动元素移动，方向键微调，按住 Shift 每次移动 10 px。',
+              ? tr('滚轮缩放图片，拖动背景取景。画布边缘即导出范围。')
+              : tr('拖动元素移动，方向键微调，按住 Shift 每次移动 10 px。'),
           style: const TextStyle(fontSize: 11, color: muted))
     ]);
   }

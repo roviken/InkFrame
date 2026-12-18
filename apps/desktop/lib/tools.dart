@@ -31,14 +31,14 @@ extension CreativeTools on _StudioState {
       onDragDone: (event) async {
         update(() => draggingFile = false);
         if (event.files.length != 1) {
-          toast('请一次拖入一张图片');
+          toast(tr('请一次拖入一张图片'));
           return;
         }
         final file = event.files.single;
         try {
           await importBytes(file.name, await file.readAsBytes());
         } catch (_) {
-          toast('无法读取拖入的图片');
+          toast(tr('无法读取拖入的图片'));
         }
       },
       child: Stack(fit: StackFit.expand, children: [
@@ -50,13 +50,13 @@ extension CreativeTools on _StudioState {
                   child: Center(
                       child: Material(
                           color: Colors.transparent,
-                          child: panel(label('松开以导入图片',
+                          child: panel(label(tr('松开以导入图片'),
                               size: 18, bold: true, color: blue))))))
       ]));
   Future<void> importBytes(String name, Uint8List bytes) async {
     if (!mounted) return;
     if (bytes.isEmpty) {
-      toast('图片为空');
+      toast(tr('图片为空'));
       return;
     }
     await replace(Artwork()
@@ -70,7 +70,7 @@ extension CreativeTools on _StudioState {
     try {
       final data = await Pasteboard.image;
       if (data != null && data.isNotEmpty) {
-        await importBytes('剪贴板图片', data);
+        await importBytes(tr('剪贴板图片'), data);
         return;
       }
       final files = await Pasteboard.files();
@@ -81,9 +81,9 @@ extension CreativeTools on _StudioState {
         await importBytes(file.uri.pathSegments.last, await file.readAsBytes());
         return;
       }
-      toast('请先复制图片或单个图片文件');
+      toast(tr('请先复制图片或单个图片文件'));
     } catch (_) {
-      toast('无法读取剪贴板图片');
+      toast(tr('无法读取剪贴板图片'));
     }
   }
 
@@ -110,8 +110,8 @@ extension CreativeTools on _StudioState {
                       if (v.trim().isNotEmpty) Navigator.pop(ctx, v.trim());
                     }),
                 actions: [
-                  button('取消', () => Navigator.pop(ctx)),
-                  button('确定', () {
+                  button(tr('取消'), () => Navigator.pop(ctx)),
+                  button(tr('确定'), () {
                     if (input.trim().isNotEmpty)
                       Navigator.pop(ctx, input.trim());
                   }, primary: true)
@@ -132,7 +132,7 @@ extension CreativeTools on _StudioState {
           ..text = date
           ..size = 26;
       case '二维码':
-        final data = await askValue('二维码内容或网址', '', limit: 120);
+        final data = await askValue(tr('二维码内容或网址'), '', limit: 120);
         if (!mounted || data == null) return;
         item
           ..kind = ElementKind.qr
@@ -150,7 +150,7 @@ extension CreativeTools on _StudioState {
     try {
       item.constrain();
     } catch (_) {
-      toast('二维码内容过长');
+      toast(tr('二维码内容过长'));
       return;
     }
     art.texts.add(item);
@@ -161,36 +161,36 @@ extension CreativeTools on _StudioState {
   }
 
   Widget insertMenu() => PopupMenuButton<String>(
-      tooltip: '插入元素',
+      tooltip: tr('插入元素'),
       onSelected: insert,
       itemBuilder: (_) => [
             for (final name in ['二维码', '日期', '边框', '矩形', '圆形'])
-              PopupMenuItem(value: name, child: label(name))
+              PopupMenuItem(value: name, child: label(tr(name)))
           ],
       child: Padding(
           padding: const EdgeInsets.all(8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            label('＋ 插入', size: 12, bold: true, color: blue),
+            label(tr('＋ 插入'), size: 12, bold: true, color: blue),
             const Icon(Icons.arrow_drop_down, color: blue, size: 16)
           ])));
 
   Widget transformTools() => Column(children: [
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-          button('水平翻转', () {
+          button(tr('水平翻转'), () {
             art.flipX = !art.flipX;
             art.pan = Offset(-art.pan.dx, art.pan.dy);
             render();
           }, flat: true, icon: Icons.flip),
-          button('垂直翻转', () {
+          button(tr('垂直翻转'), () {
             art.flipY = !art.flipY;
             art.pan = Offset(art.pan.dx, -art.pan.dy);
             render();
           }, flat: true, icon: Icons.swap_vert),
-          button('自由旋转 ${art.angle.round()}°',
+          button(tr('自由旋转 {0}°', art.angle.round()),
               () => update(() => showAngle = !showAngle),
               flat: true, icon: Icons.rotate_90_degrees_ccw),
           FilterChip(
-              label: label('居中吸附', size: 11),
+              label: label(tr('居中吸附'), size: 11),
               selected: snap,
               onSelected: (v) => update(() => snap = v))
         ]),
@@ -210,7 +210,7 @@ extension CreativeTools on _StudioState {
                       render(group: 'angle');
                     })),
             label('180°', size: 11),
-            button('复位', () {
+            button(tr('复位'), () {
               art.angle = 0;
               art.rotation = 0;
               art.flipX = art.flipY = false;
@@ -233,17 +233,17 @@ extension CreativeTools on _StudioState {
         children: [
           SizedBox(
               width: 123,
-              child: picker(
-                  fontNames, item.font, (i) => change(() => item.font = i))),
+              child: picker(fontNames.map((v) => tr(v)).toList(), item.font,
+                  (i) => change(() => item.font = i))),
           IconButton(
-              tooltip: '加粗',
+              tooltip: tr('加粗'),
               isSelected: item.bold,
               color: item.bold ? blue : muted,
               icon: const Icon(Icons.format_bold, size: 18),
               onPressed: () => change(() => item.bold = !item.bold)),
           for (int i = 0; i < 3; i++)
             IconButton(
-                tooltip: ['左对齐', '居中对齐', '右对齐'][i],
+                tooltip: [tr('左对齐'), tr('居中对齐'), tr('右对齐')][i],
                 color: item.alignment == i ? blue : muted,
                 icon: Icon(
                     [
@@ -288,10 +288,10 @@ extension CreativeTools on _StudioState {
 
   Widget layers() =>
       panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        heading('图层', '${art.texts.length} 个元素'),
+        heading(tr('图层'), tr('{0} 个元素', art.texts.length)),
         gap,
         if (art.texts.isEmpty)
-          label('添加文字或插入元素后，可在这里管理。', size: 11, color: muted),
+          label(tr('添加文字或插入元素后，可在这里管理。'), size: 11, color: muted),
         for (final item in art.texts.reversed)
           Container(
               decoration: BoxDecoration(
@@ -299,7 +299,7 @@ extension CreativeTools on _StudioState {
                   borderRadius: BorderRadius.circular(7)),
               child: Row(children: [
                 IconButton(
-                    tooltip: item.visible ? '隐藏' : '显示',
+                    tooltip: item.visible ? tr('隐藏') : tr('显示'),
                     icon: Icon(
                         item.visible
                             ? Icons.visibility_outlined
@@ -323,19 +323,21 @@ extension CreativeTools on _StudioState {
                             padding: const EdgeInsets.symmetric(vertical: 9),
                             child: label(
                                 item.isQr
-                                    ? '二维码'
-                                    : item.text.isEmpty
-                                        ? '文字'
-                                        : item.text.replaceAll('\n', ' '),
+                                    ? tr('二维码')
+                                    : !item.isText
+                                        ? tr(item.text)
+                                        : item.text.isEmpty
+                                            ? tr('文字')
+                                            : item.text.replaceAll('\n', ' '),
                                 size: 12,
                                 color: item.movable ? ink : muted)))),
                 IconButton(
-                    tooltip: item.locked ? '解锁' : '锁定',
+                    tooltip: item.locked ? tr('解锁') : tr('锁定'),
                     icon: Icon(item.locked ? Icons.lock : Icons.lock_open,
                         size: 16),
                     onPressed: () => layerCommand(item, '锁定')),
                 PopupMenuButton<String>(
-                    tooltip: '图层操作',
+                    tooltip: tr('图层操作'),
                     onSelected: (cmd) => layerCommand(item, cmd),
                     itemBuilder: (_) => [
                           for (final cmd in ['上移', '下移', '复制', '删除'])
@@ -347,7 +349,7 @@ extension CreativeTools on _StudioState {
                                             item != art.texts.last) &&
                                         (cmd != '下移' ||
                                             item != art.texts.first),
-                                child: label(cmd))
+                                child: label(tr(cmd)))
                         ])
               ]))
       ]));
@@ -359,28 +361,28 @@ extension CreativeTools on _StudioState {
     final result = await showDialog<List<int>>(
         context: context,
         builder: (ctx) => AlertDialog(
-                title: Text('${art.profile.label} 预览校准'),
+                title: Text(tr('{0} 预览校准', art.profile.label)),
                 content: Form(
                     key: key,
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Text('输入实测 RGB 色值。仅影响当前作品预览，PNG 仍使用标准色板。',
+                      Text(tr('输入实测 RGB 色值。仅影响当前作品预览，PNG 仍使用标准色板。'),
                           style: TextStyle(fontSize: 13)),
                       for (int i = 0; i < values.length; i++)
                         TextFormField(
                             initialValue: values[i],
                             decoration: InputDecoration(
-                                labelText: art.profile.colors.inks[i].label,
+                                labelText: tr(art.profile.colors.inks[i].label),
                                 prefixText: '#'),
                             validator: (v) =>
                                 RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(v ?? '')
                                     ? null
-                                    : '请输入六位十六进制颜色',
+                                    : tr('请输入六位十六进制颜色'),
                             onChanged: (v) => values[i] = v)
                     ])),
                 actions: [
-                  button('恢复默认', () => Navigator.pop(ctx, <int>[])),
-                  button('取消', () => Navigator.pop(ctx)),
-                  button('应用', () {
+                  button(tr('恢复默认'), () => Navigator.pop(ctx, <int>[])),
+                  button(tr('取消'), () => Navigator.pop(ctx)),
+                  button(tr('应用'), () {
                     if (key.currentState!.validate())
                       Navigator.pop(
                           ctx,

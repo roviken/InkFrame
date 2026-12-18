@@ -6,7 +6,7 @@ extension Collection on _StudioState {
       await library!.store('catalog',
           {for (final item in records.entries) item.key: Map.of(item.value)});
     } catch (_) {
-      toast('作品信息保存失败');
+      toast(tr('作品信息保存失败'));
     }
   }
 
@@ -40,7 +40,7 @@ extension Collection on _StudioState {
     final entry = records.putIfAbsent(key, () => {'name': name});
     try {
       if (action == '重命名') {
-        final value = await askValue('重命名作品', name);
+        final value = await askValue(tr('重命名作品'), name);
         if (value == null || !mounted) return;
         entry['name'] = value;
       } else if (action == '收藏') {
@@ -50,11 +50,11 @@ extension Collection on _StudioState {
         final confirmed = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-                    title: Text(trash ? '恢复作品？' : '移入回收站？'),
+                    title: Text(trash ? tr('恢复作品？') : tr('移入回收站？')),
                     content: Text(name),
                     actions: [
-                      button('取消', () => Navigator.pop(ctx, false)),
-                      button(trash ? '恢复' : '移入回收站',
+                      button(tr('取消'), () => Navigator.pop(ctx, false)),
+                      button(trash ? tr('恢复') : tr('移入回收站'),
                           () => Navigator.pop(ctx, true),
                           primary: true)
                     ]));
@@ -65,7 +65,7 @@ extension Collection on _StudioState {
       if (mounted) update(() => historyOffset = 0);
       await saveCatalog();
     } catch (_) {
-      toast('作品操作失败');
+      toast(tr('作品操作失败'));
     }
   }
 
@@ -91,7 +91,7 @@ extension Collection on _StudioState {
                     controller: searchBox,
                     onChanged: (_) => searchHistory(),
                     decoration: InputDecoration(
-                        hintText: '搜索作品名称',
+                        hintText: tr('搜索作品名称'),
                         isDense: true,
                         prefixIcon: const Icon(Icons.search),
                         suffixIcon: query.isEmpty
@@ -103,21 +103,21 @@ extension Collection on _StudioState {
                                   searchHistory();
                                 })))),
             FilterChip(
-                label: label('收藏'),
+                label: label(tr('收藏')),
                 selected: starredOnly,
                 onSelected: (v) => update(() {
                       starredOnly = v;
                       historyOffset = 0;
                     })),
             FilterChip(
-                label: label('回收站'),
+                label: label(tr('回收站')),
                 selected: trashOnly,
                 onSelected: (v) => update(() {
                       trashOnly = v;
                       historyOffset = 0;
                       starredOnly = false;
                     })),
-            label('${keys.length} 个作品', size: 12, color: muted)
+            label(tr('{0} 个作品', keys.length), size: 12, color: muted)
           ])),
       gap,
       if (indexing) const LinearProgressIndicator(),
@@ -125,15 +125,15 @@ extension Collection on _StudioState {
         panel(Center(
             child: label(
                 trashOnly
-                    ? '回收站为空'
+                    ? tr('回收站为空')
                     : history.isEmpty
-                        ? '点击「保存作品」创建第一个版本'
-                        : '没有符合条件的作品',
+                        ? tr('点击「保存作品」创建第一个版本')
+                        : tr('没有符合条件的作品'),
                 color: muted))),
       if (keys.length > 6)
         Row(children: [
           button(
-              '上一页',
+              tr('上一页'),
               offset > 0
                   ? () => update(() => historyOffset = offset - 6)
                   : null),
@@ -141,7 +141,7 @@ extension Collection on _StudioState {
           label('${offset ~/ 6 + 1} / ${(keys.length + 5) ~/ 6}'),
           gap,
           button(
-              '下一页',
+              tr('下一页'),
               offset + 6 < keys.length
                   ? () => update(() => historyOffset = offset + 6)
                   : null)
@@ -153,7 +153,7 @@ extension Collection on _StudioState {
                 key: ValueKey(key),
                 future: library!.summary(key),
                 builder: (ctx, snapshot) {
-                  if (snapshot.hasError) return label('作品读取失败');
+                  if (snapshot.hasError) return label(tr('作品读取失败'));
                   if (!snapshot.hasData) return const LinearProgressIndicator();
                   final data = snapshot.data!;
                   final name = records[key]?['name'] as String? ??
@@ -178,29 +178,29 @@ extension Collection on _StudioState {
                               color: muted)
                         ])),
                     if (trashOnly)
-                      button('恢复', () => changeRecord(key, name, '恢复'))
+                      button(tr('恢复'), () => changeRecord(key, name, '恢复'))
                     else ...[
                       IconButton(
-                          tooltip: star ? '取消收藏' : '收藏',
+                          tooltip: star ? tr('取消收藏') : tr('收藏'),
                           onPressed: () => changeRecord(key, name, '收藏'),
                           icon: Icon(star ? Icons.star : Icons.star_border,
                               color: star ? Colors.orange : muted)),
-                      button('继续编辑', () async {
+                      button(tr('继续编辑'), () async {
                         try {
                           final project = await library!.load(key);
                           project.name = name;
                           if (mounted)
                             await replace(project, fromHistory: true);
                         } catch (_) {
-                          toast('无法读取作品');
+                          toast(tr('无法读取作品'));
                         }
                       }),
                       PopupMenuButton<String>(
-                          tooltip: '作品管理',
+                          tooltip: tr('作品管理'),
                           onSelected: (v) => changeRecord(key, name, v),
                           itemBuilder: (_) => [
                                 for (final v in ['重命名', '移入回收站'])
-                                  PopupMenuItem(value: v, child: label(v))
+                                  PopupMenuItem(value: v, child: label(tr(v)))
                               ])
                     ]
                   ]));

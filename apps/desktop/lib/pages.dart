@@ -7,7 +7,7 @@ extension Pages on _StudioState {
   Future<void> connect() async {
     if (connecting) return;
     if (busy) {
-      toast('请等待模拟任务结束');
+      toast(tr('请等待模拟任务结束'));
       return;
     }
     if (!connected) {
@@ -17,7 +17,7 @@ extension Pages on _StudioState {
         if (!mounted) return;
         device = info;
       } catch (_) {
-        toast('设备能力不兼容');
+        toast(tr('设备能力不兼容'));
         return;
       } finally {
         connecting = false;
@@ -30,16 +30,16 @@ extension Pages on _StudioState {
       found = true;
       printProgress = otaProgress = 0;
     });
-    toast(connected ? '已连接演示设备' : '已断开连接');
+    toast(connected ? tr('已连接演示设备') : tr('已断开连接'));
   }
 
   Future<void> simulate(bool ota) async {
     if (!connected) {
-      toast('请先连接演示设备');
+      toast(tr('请先连接演示设备'));
       return;
     }
     if (!ota && device?.panel != art.profile) {
-      toast('作品与演示设备的面板不匹配，请在设备连接页核对屏幕型号');
+      toast(tr('作品与演示设备的面板不匹配，请在设备连接页核对屏幕型号'));
       return;
     }
     if (busy) return;
@@ -54,7 +54,7 @@ extension Pages on _StudioState {
       });
       await Future.delayed(const Duration(milliseconds: 110));
     }
-    if (ota || notify) toast(ota ? '模拟升级完成' : '模拟打印完成');
+    if (ota || notify) toast(ota ? tr('模拟升级完成') : tr('模拟打印完成'));
   }
 
   Widget devices() =>
@@ -66,11 +66,11 @@ extension Pages on _StudioState {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                label('蓝牙设备发现', bold: true),
-                label('演示模式 · 不会访问真实蓝牙设备', color: muted, size: 12)
+                label(tr('蓝牙设备发现'), bold: true),
+                label(tr('演示模式 · 不会访问真实蓝牙设备'), color: muted, size: 12)
               ])),
           button(
-              scanning ? '扫描中…' : '开始扫描',
+              scanning ? tr('扫描中…') : tr('开始扫描'),
               scanning
                   ? null
                   : () async {
@@ -87,62 +87,66 @@ extension Pages on _StudioState {
         gap,
         panel(Column(children: [
           heading(
-              '发现的设备',
+              tr('发现的设备'),
               scanning
-                  ? '正在扫描'
+                  ? tr('正在扫描')
                   : found
-                      ? '1 台演示设备'
-                      : '等待扫描'),
+                      ? tr('1 台演示设备')
+                      : tr('等待扫描')),
           gap,
           if (found)
             Row(children: [
               const Icon(Icons.developer_board, color: blue),
               gap,
-              Expanded(child: label('InkFrame_C3A7   ·   ESP32-C3   ·   演示')),
-              button(connected ? '断开连接' : '连接', connect)
+              Expanded(
+                  child: label(tr('InkFrame_C3A7   ·   ESP32-C3   ·   演示'))),
+              button(connected ? tr('断开连接') : tr('连接'), connect)
             ])
           else
-            label('开始扫描以查看演示设备', color: muted)
+            label(tr('开始扫描以查看演示设备'), color: muted)
         ])),
         gap,
         panel(Column(children: [
           if (!connected) ...[
-            heading('演示设备面板', '独立于作品'),
+            heading(tr('演示设备面板'), tr('独立于作品')),
             gap,
             picker(models, DisplayProfile.values.indexOf(demoPanel),
                 (i) => update(() => demoPanel = DisplayProfile.values[i])),
             gap
           ],
-          heading('设备状态', connected ? '已连接' : '未连接'),
+          heading(tr('设备状态'), connected ? tr('已连接') : tr('未连接')),
           gap,
-          heading('固件版本', 'v1.0.0 · 演示'),
+          heading(tr('固件版本'), tr('v1.0.0 · 演示')),
           gap,
-          heading('屏幕类型', device?.panel.description ?? '等待连接'),
+          heading(tr('屏幕类型'),
+              device != null ? describe(device!.panel) : tr('等待连接')),
           gap,
-          heading('电池状态', '待设备上报'),
+          heading(tr('电池状态'), tr('待设备上报')),
           gap,
-          heading('信号强度', '待设备上报')
+          heading(tr('信号强度'), tr('待设备上报'))
         ]))
       ]);
   Widget ota() =>
       panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         heading('InkFrame Firmware', 'ESP32-C3   ·   BLE'),
         gap,
-        label('演示模式仅展示升级进度，不会上传文件或写入设备。', color: muted),
+        label(tr('演示模式仅展示升级进度，不会上传文件或写入设备。'), color: muted),
         gap,
-        heading('当前版本', 'v1.0.0 · 演示'),
+        heading(tr('当前版本'), tr('v1.0.0 · 演示')),
         gap,
         const Divider(color: line),
         gap,
         Row(children: [
-          Expanded(child: label(firmware.isEmpty ? '请选择 .bin 固件文件' : firmware)),
+          Expanded(
+              child: label(firmware.isEmpty ? tr('请选择 .ifw 或 .bin 固件文件') : firmware)),
           button(
-              '选择固件',
+              tr('选择固件'),
               busy
                   ? null
                   : () async {
-                      final file = await openFile(acceptedTypeGroups: const [
-                        XTypeGroup(label: 'Firmware', extensions: ['bin'])
+                      final file = await openFile(acceptedTypeGroups: [
+                        XTypeGroup(
+                            label: tr('Firmware'), extensions: ['ifw', 'bin'])
                       ]);
                       if (file != null && mounted)
                         update(() {
@@ -158,13 +162,13 @@ extension Pages on _StudioState {
             spacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              button('模拟升级',
+              button(tr('模拟升级'),
                   !busy && firmware.isNotEmpty ? () => simulate(true) : null,
                   primary: true),
-              if (!connected) button('连接设备', () => update(() => page = 3)),
+              if (!connected) button(tr('连接设备'), () => update(() => page = 3)),
               label(
                   otaProgress == 1
-                      ? '模拟升级完成'
+                      ? tr('模拟升级完成')
                       : '${(otaProgress * 100).round()}%',
                   color: muted)
             ])
@@ -180,23 +184,28 @@ extension Pages on _StudioState {
                     _Thumbnail(i),
                     gap,
                     button(
-                        templates[i],
+                        tr(templates[i]),
                         () => replace(Artwork()
                           ..template = i
-                          ..name = templates[i]
+                          ..name = tr(templates[i])
                           ..profile = art.profile),
                         icon: Icons.add)
                   ])))
       ]);
   Future<void> preference(VoidCallback change) async {
     update(change);
+    if (library == null) return;
     draftTimer?.cancel();
     try {
-      await library!.store('settings',
-          {'profile': defaultProfile.id, 'auto': autoSave, 'notify': notify});
+      await library!.store('settings', {
+        'locale': language.locale.toLanguageTag(),
+        'profile': defaultProfile.id,
+        'auto': autoSave,
+        'notify': notify
+      });
       if (autoSave) await saveDraft();
     } catch (_) {
-      toast('设置写入失败');
+      toast(tr('设置写入失败'));
     }
   }
 
@@ -217,11 +226,20 @@ extension Pages on _StudioState {
         gap,
         const Divider(color: line),
         gap,
-        heading('界面语言', '简体中文'),
+        label(tr('界面语言'), bold: true),
+        gap,
+        SizedBox(
+            key: const ValueKey('language-picker'),
+            width: 260,
+            child: picker(
+                StudioLanguage.values.map((v) => v.nativeName).toList(),
+                language.index,
+                (i) =>
+                    preference(() => setLanguage(StudioLanguage.values[i])))),
         gap,
         const Divider(color: line),
         gap,
-        label('新建画布默认屏幕', bold: true),
+        label(tr('新建画布默认屏幕'), bold: true),
         gap,
         SizedBox(
             width: 260,
@@ -233,12 +251,12 @@ extension Pages on _StudioState {
         gap,
         SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: label('自动保存并恢复上次草稿'),
+            title: label(tr('自动保存并恢复上次草稿')),
             value: autoSave,
             onChanged: (v) => preference(() => autoSave = v)),
         SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: label('模拟打印完成通知'),
+            title: label(tr('模拟打印完成通知')),
             value: notify,
             onChanged: (v) => preference(() => notify = v))
       ]));

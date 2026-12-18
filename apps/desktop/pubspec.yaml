@@ -6,11 +6,15 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   file_selector: ^1.0.3
   inkframe_engine:
     path: ../../packages/inkframe-engine
   ble_protocol:
     path: ../../packages/ble-protocol
+  ota_package:
+    path: ../../packages/ota-package
   desktop_drop: 0.5.0
   pasteboard: 0.3.0
   qr: 3.0.2

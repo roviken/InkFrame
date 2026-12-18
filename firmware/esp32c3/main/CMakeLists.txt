@@ -1,5 +1,5 @@
 idf_component_register(SRCS "main.c" "identity.c" "c3_mini.c"
-    PRIV_REQUIRES log display_manager esp_hw_support mbedtls esp_driver_gpio esp_timer esp_rom)
+    PRIV_REQUIRES log display_manager ota_manager nvs_flash esp_hw_support mbedtls esp_driver_gpio esp_timer esp_rom)
 set(INKFRAME_PANEL_TEST "disabled" CACHE STRING "C3 Mini V1.0 fixture: disabled, bars, clear")
 if(INKFRAME_PANEL_TEST STREQUAL "bars")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_TEST_CLEAR=0)
