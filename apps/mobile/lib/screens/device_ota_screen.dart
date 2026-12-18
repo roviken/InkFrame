@@ -1,0 +1,363 @@
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+
+import '../ble_controller.dart';
+import '../theme.dart';
+
+class DeviceScreen extends StatelessWidget {
+  final MobileStudioController ctrl;
+  final VoidCallback onOpenOta;
+  final ValueChanged<String> onToast;
+
+  const DeviceScreen({
+    super.key,
+    required this.ctrl,
+    required this.onOpenOta,
+    required this.onToast,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dev = ctrl.connectedDevice;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('设备',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                SizedBox(height: 3),
+                Text('管理你的墨水屏设备',
+                    style: TextStyle(fontSize: 12, color: AppTheme.muted)),
+              ],
+            ),
+            IconButton(
+              onPressed: ctrl.scanning ? null : ctrl.startScan,
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xFFF0F2F9),
+              ),
+              icon: Icon(
+                ctrl.scanning ? Icons.hourglass_top : Icons.bluetooth_searching,
+                size: 19,
+                color: AppTheme.blue,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        mobileCard(
+          child: Row(
+            children: [
+              const EpaperMiniThumb(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(dev?.name ?? 'InkFrame C4',
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(
+                      dev != null ? '● 已连接' : '○ 未连接（点击右上角扫描）',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: dev != null ? AppTheme.green : AppTheme.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(dev?.deviceId ?? '等待 BLE 连接',
+                        style: const TextStyle(
+                            fontSize: 11, color: AppTheme.muted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (ctrl.scannedDevices.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          mobileCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('发现 ${ctrl.scannedDevices.length} 台 BLE 设备',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                for (final d in ctrl.scannedDevices)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.bluetooth,
+                        color: (d.name ?? '').startsWith('InkFrame')
+                            ? AppTheme.blue
+                            : AppTheme.muted),
+                    title: Text(d.name ?? 'Unknown',
+                        style: const TextStyle(fontSize: 12)),
+                    subtitle: Text(d.deviceId,
+                        style: const TextStyle(fontSize: 10)),
+                    trailing: TextButton(
+                      onPressed: () => ctrl.toggleConnect(d),
+                      child: Text(dev?.deviceId == d.deviceId ? '断开' : '连接'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        mobileCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            children: [
+              const _DevLine(title: '设备型号', value: '4.2″ C4'),
+              const Divider(height: 1, color: Color(0xFFF0F1F5)),
+              const _DevLine(title: '分辨率', value: '400 × 300'),
+              const Divider(height: 1, color: Color(0xFFF0F1F5)),
+              const _DevLine(title: '驱动 IC', value: 'JD79668'),
+              const Divider(height: 1, color: Color(0xFFF0F1F5)),
+              const _DevLine(title: '固件版本', value: 'v1.2.0'),
+              const Divider(height: 1, color: Color(0xFFF0F1F5)),
+              _DevLine(title: '设备 ID', value: dev?.deviceId ?? '未连接'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        mobileCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          child: Column(
+            children: [
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('蓝牙自动连接', style: TextStyle(fontSize: 12)),
+                value: ctrl.autoConnect,
+                onChanged: ctrl.setAutoConnect,
+              ),
+              const Divider(height: 1, color: Color(0xFFF0F1F5)),
+              _DevLine(
+                  title: '重新配对',
+                  value: '开始 ›',
+                  onTap: () => ctrl.startScan()),
+              const Divider(height: 1, color: Color(0xFFF0F1F5)),
+              _DevLine(
+                  title: '恢复出厂设置',
+                  value: '›',
+                  onTap: () => onToast('请长按设备按键确认重置')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        mobileCard(
+          gradient: AppTheme.otaGradient,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('固件更新 · BLE OTA',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              const Text('通过蓝牙安全推送 .ifw 固件包至 ESP32-C3 双 OTA 分区，支持失败自动回滚。',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF77758E))),
+              const SizedBox(height: 12),
+              gradientButton(label: '检查并升级', onTap: onOpenOta),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class OtaScreen extends StatelessWidget {
+  final MobileStudioController ctrl;
+  final ValueChanged<String> onToast;
+
+  const OtaScreen({
+    super.key,
+    required this.ctrl,
+    required this.onToast,
+  });
+
+  Future<void> _pickIfw() async {
+    final file = await openFile(acceptedTypeGroups: [
+      const XTypeGroup(label: 'IFW Package', extensions: ['ifw']),
+    ]);
+    if (file == null) return;
+    ctrl.setIfwPackage(await file.readAsBytes(), file.name);
+  }
+
+  Future<void> _pickPem() async {
+    final file = await openFile(acceptedTypeGroups: [
+      const XTypeGroup(label: 'PEM Public Key', extensions: ['pem']),
+    ]);
+    if (file == null) return;
+    ctrl.setPublicKey(await file.readAsString());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dev = ctrl.connectedDevice;
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.chevron_left, size: 28),
+                    ),
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('OTA 升级',
+                            style: TextStyle(
+                                fontSize: 20, fontWeight: FontWeight.w800)),
+                        Text('安全更新你的 InkFrame',
+                            style:
+                                TextStyle(fontSize: 11, color: AppTheme.muted)),
+                      ],
+                    ),
+                  ],
+                ),
+                IconButton(
+                  onPressed: _pickIfw,
+                  style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFFF0F2F9)),
+                  icon: const Icon(Icons.folder_open, size: 19),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            mobileCard(
+              child: Row(
+                children: [
+                  const EpaperMiniThumb(),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(dev?.name ?? 'InkFrame C4',
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        Text(dev != null ? '● 已连接' : '○ 未连接',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: dev != null
+                                    ? AppTheme.green
+                                    : AppTheme.muted)),
+                        const SizedBox(height: 4),
+                        const Text('当前版本 v1.2.0',
+                            style: TextStyle(
+                                fontSize: 11, color: AppTheme.muted)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            mobileCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                children: [
+                  _DevLine(
+                      title: '升级包 (.ifw)',
+                      value: ctrl.ifwFileName.isEmpty
+                          ? '点击选择 ›'
+                          : ctrl.ifwFileName,
+                      onTap: _pickIfw),
+                  const Divider(height: 1, color: Color(0xFFF0F1F5)),
+                  _DevLine(
+                      title: '验签公钥 (.pem)',
+                      value: ctrl.publicKeyPem == null ? '点击选择 ›' : '已加载 ›',
+                      onTap: _pickPem),
+                  const Divider(height: 1, color: Color(0xFFF0F1F5)),
+                  const _DevLine(title: '升级方式', value: 'BLE OTA'),
+                  const Divider(height: 1, color: Color(0xFFF0F1F5)),
+                  const _DevLine(title: '目标设备', value: 'ESP32-C3'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            mobileCard(
+              gradient: AppTheme.otaGradient,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('升级前请确认',
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    '保持设备电量充足，并在升级期间让手机靠近设备。不要关闭应用或断开设备电源。',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF77758E)),
+                  ),
+                  if (ctrl.otaBusy || ctrl.otaStatus.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    LinearProgressIndicator(value: ctrl.otaProgress),
+                    const SizedBox(height: 6),
+                    Text(ctrl.otaStatus,
+                        style: const TextStyle(
+                            fontSize: 11, color: AppTheme.muted)),
+                  ],
+                  const SizedBox(height: 12),
+                  gradientButton(
+                    label: ctrl.otaBusy ? '正在升级…' : '开始 OTA 升级',
+                    onTap: ctrl.otaBusy
+                        ? null
+                        : () async {
+                            try {
+                              await ctrl.startOtaUpgrade();
+                              onToast('OTA 升级成功');
+                            } catch (e) {
+                              onToast('OTA 失败: $e');
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DevLine extends StatelessWidget {
+  final String title;
+  final String value;
+  final VoidCallback? onTap;
+  const _DevLine({required this.title, required this.value, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(title, style: const TextStyle(fontSize: 12)),
+            Text(value,
+                style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+          ],
+        ),
+      ),
+    );
+  }
+}

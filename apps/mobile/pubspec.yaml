@@ -1,0 +1,26 @@
+name: inkframe_mobile
+description: InkFrame Mobile Studio for iOS and Android.
+publish_to: none
+version: 1.2.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  inkframe_engine:
+    path: ../../packages/inkframe-engine
+  ble_protocol:
+    path: ../../packages/ble-protocol
+  ota_package:
+    path: ../../packages/ota-package
+  file_selector: ^1.0.3
+  universal_ble: ^3.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
