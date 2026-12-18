@@ -6,6 +6,7 @@ import 'package:ota_package/ota_package.dart';
 import 'package:universal_ble/universal_ble.dart';
 import 'ota/ota_downloader.dart';
 import 'ota/ota_service.dart';
+import 'ota/real_ble_image_transport.dart';
 import 'ota/real_ble_ota_transport.dart';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';

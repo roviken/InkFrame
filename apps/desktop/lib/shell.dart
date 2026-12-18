@@ -238,7 +238,14 @@ extension Shell on _StudioState {
                                     ..profile = defaultProfile)),
                               gap,
                               button(tr('导入图片'), importImage,
-                                  icon: Icons.add, primary: true)
+                                  icon: Icons.add, primary: true),
+                              gap,
+                              button(
+                                '发送到墨水屏',
+                                ready && !busy ? sendToEpaper : null,
+                                icon: Icons.send_to_mobile_outlined,
+                                primary: true,
+                              )
                             ]
                           ]),
                           padding: 11),

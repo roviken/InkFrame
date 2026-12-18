@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:display_profiles/display_profiles.dart';
 
+export 'src/ble_image_transport.dart';
 export 'src/ble_ota_transport.dart';
+export 'src/image_frames.dart';
 export 'src/ota_frames.dart';
 
 /// Each transport supplies a complete UTF-8 capability message. BLE GATT

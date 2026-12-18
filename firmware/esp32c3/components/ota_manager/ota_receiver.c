@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "image_receiver.h"
 #include "ota_flash_check.h"
 #include "ota_validator.h"
 
@@ -158,7 +159,8 @@ void ota_receiver_on_control(const uint8_t *buf, size_t len) {
                 send_result(frame.seq, OTA_ERR_BAD_STATE);
                 return;
             }
-            if (s_ota.state != OTA_STATE_IDLE && s_ota.state != OTA_STATE_ERROR) {
+            if (image_receiver_is_active() ||
+                (s_ota.state != OTA_STATE_IDLE && s_ota.state != OTA_STATE_ERROR)) {
                 send_result(frame.seq, OTA_ERR_BUSY);
                 return;
             }

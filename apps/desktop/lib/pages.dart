@@ -216,6 +216,104 @@ extension Pages on _StudioState {
                   : tr('等待连接'))
         ]))
       ]);
+  Future<void> sendToEpaper() async {
+    if (connectedBleDevice == null) {
+      toast('请先在设备连接页连接 InkFrame BLE 设备');
+      update(() => page = 3);
+      return;
+    }
+    if (busy) return;
+
+    final deviceLabel = connectedBleDevice!.name ?? connectedBleDevice!.deviceId;
+    var sentBytes = 0;
+    var totalBytes = 30000;
+    var refreshing = false;
+    StateSetter? dialogSetState;
+    BleImageTransport? bleImg;
+    final realImg = RealBleImageTransport(connectedBleDevice!.deviceId);
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          dialogSetState = setSt;
+          final pct = totalBytes > 0 ? (sentBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
+          return AlertDialog(
+            title: Text('正在发送到 $deviceLabel', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LinearProgressIndicator(value: refreshing ? null : pct),
+                  const SizedBox(height: 10),
+                  Text(
+                    refreshing
+                        ? '传输完成，正在刷新墨水屏（约 15–25 秒）…'
+                        : '${(pct * 100).round()}%   已发送 $sentBytes / $totalBytes Bytes',
+                    style: const TextStyle(fontSize: 12, color: muted),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: refreshing ? null : () => bleImg?.requestAbort(),
+                child: const Text('取消发送'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    try {
+      final composed = compose(art, original);
+      final pixels =
+          await composed.toByteData(format: ui.ImageByteFormat.rawRgba);
+      composed.dispose();
+      if (pixels == null) {
+        throw StateError('Failed to read composed canvas pixels');
+      }
+      final quantized = convertFrame(
+          pixels.buffer.asUint8List(), art.profile, art.method);
+      final encoded = encodeJd79668Bwry(quantized,
+          width: art.profile.width, height: art.profile.height);
+      totalBytes = encoded.length;
+      dialogSetState?.call(() {});
+
+      await realImg.prepare();
+      bleImg = BleImageTransport(realImg);
+      await bleImg.sendFrame(
+        encodedBytes: encoded,
+        width: art.profile.width,
+        height: art.profile.height,
+        onProgress: (sent, total) {
+          sentBytes = sent;
+          totalBytes = total;
+          dialogSetState?.call(() {});
+        },
+        onRefreshing: () {
+          refreshing = true;
+          dialogSetState?.call(() {});
+        },
+      );
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        toast('墨水屏刷新完成');
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        toast('发送失败: $e');
+      }
+    } finally {
+      await realImg.dispose();
+    }
+  }
+
   Future<void> checkOnlineOta() async {
     if (!canUpgrade) return;
     final target = connectedBleDevice;

@@ -29,8 +29,29 @@ static const ble_uuid128_t gatt_ota_data_uuid = BLE_UUID128_INIT(
     0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x45, 0x4D,
     0x41, 0x52, 0x46, 0x4B, 0x4E, 0x49, 0x00, 0x01);
 
+/* InkFrame Image Service: 0100494E-4B46-5241-4D45-000200000000 */
+static const ble_uuid128_t gatt_img_svc_uuid = BLE_UUID128_INIT(
+    0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x45, 0x4D,
+    0x41, 0x52, 0x46, 0x4B, 0x4E, 0x49, 0x00, 0x01);
+
+static const ble_uuid128_t gatt_img_ctrl_uuid = BLE_UUID128_INIT(
+    0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x45, 0x4D,
+    0x41, 0x52, 0x46, 0x4B, 0x4E, 0x49, 0x00, 0x01);
+
+static const ble_uuid128_t gatt_img_data_uuid = BLE_UUID128_INIT(
+    0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x45, 0x4D,
+    0x41, 0x52, 0x46, 0x4B, 0x4E, 0x49, 0x00, 0x01);
+
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_ctrl_val_handle = 0;
+static uint16_t s_img_ctrl_val_handle = 0;
+static img_present_fn s_img_present_fn = NULL;
+static void *s_img_present_ctx = NULL;
+
+void ota_ble_service_set_image_presenter(img_present_fn present_fn, void *ctx) {
+    s_img_present_fn = present_fn;
+    s_img_present_ctx = ctx;
+}
 
 static void ble_send_ctrl_response(const uint8_t *data, size_t len, void *ctx) {
     (void)ctx;
@@ -38,6 +59,15 @@ static void ble_send_ctrl_response(const uint8_t *data, size_t len, void *ctx) {
     struct os_mbuf *om = ble_hs_mbuf_from_flat(data, (uint16_t)len);
     if (om) {
         ble_gatts_indicate_custom(s_conn_handle, s_ctrl_val_handle, om);
+    }
+}
+
+static void ble_send_img_response(const uint8_t *data, size_t len, void *ctx) {
+    (void)ctx;
+    if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE || s_img_ctrl_val_handle == 0) return;
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(data, (uint16_t)len);
+    if (om) {
+        ble_gatts_indicate_custom(s_conn_handle, s_img_ctrl_val_handle, om);
     }
 }
 
@@ -58,11 +88,15 @@ static int gatt_ota_access_cb(uint16_t conn_handle, uint16_t attr_handle,
         return BLE_ATT_ERR_UNLIKELY;
     }
 
-    if (is_data) {
+    if (is_data == 1) {
         ota_receiver_on_data(buf, copied);
-    } else {
+    } else if (is_data == 0) {
         (void)attr_handle;
         ota_receiver_on_control(buf, copied);
+    } else if (is_data == 2) {
+        image_receiver_on_control(buf, copied);
+    } else {
+        image_receiver_on_data(buf, copied);
     }
     return 0;
 }
@@ -104,6 +138,26 @@ static const struct ble_gatt_svc_def gatt_svcs[] = {
     },
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &gatt_img_svc_uuid.u,
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = &gatt_img_ctrl_uuid.u,
+                .access_cb = gatt_ota_access_cb,
+                .arg = (void *)2,
+                .val_handle = &s_img_ctrl_val_handle,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_INDICATE,
+            },
+            {
+                .uuid = &gatt_img_data_uuid.u,
+                .access_cb = gatt_ota_access_cb,
+                .arg = (void *)3,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+            },
+            {0}
+        },
+    },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
         .uuid = BLE_UUID16_DECLARE(0x180A),
         .characteristics = (struct ble_gatt_chr_def[]) {
             {
@@ -130,6 +184,7 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
         case BLE_GAP_EVENT_DISCONNECT:
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             ota_receiver_on_ble_disconnect();
+            image_receiver_on_ble_disconnect();
             nimble_on_sync();
             break;
         default:
@@ -183,6 +238,8 @@ bool ota_ble_service_start(const char *device_name,
                            const char *device_model,
                            const char *public_key_pem) {
     ota_receiver_init(device_model, public_key_pem, ble_send_ctrl_response, NULL);
+    image_receiver_init(ble_send_img_response, NULL,
+                        s_img_present_fn, s_img_present_ctx);
 
     if (nimble_port_init() != ESP_OK) {
         ESP_LOGE(TAG, "NimBLE port init failed");
