@@ -1,49 +1,44 @@
 import 'package:file_selector/file_selector.dart';
+// Keep compatibility with Flutter SDKs before Material was split out.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'ble_controller.dart';
 import 'screens/device_ota_screen.dart';
 import 'screens/editor_screen.dart';
 import 'screens/home_works_mine.dart';
+import 'storage/works_store.dart';
 import 'theme.dart';
 
 void main() {
   runApp(const InkFrameMobileApp());
 }
 
-class InkFrameMobileApp extends StatelessWidget {
-  const InkFrameMobileApp({super.key});
+class InkFrameMobileApp extends StatefulWidget {
+  final bool persistent;
+  final WorksStore? store;
+
+  const InkFrameMobileApp({
+    super.key,
+    this.persistent = true,
+    this.store,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'InkFrame Mobile',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: AppTheme.bg,
-        colorSchemeSeed: AppTheme.blue,
-        useMaterial3: true,
-      ),
-      home: const MobileShell(),
-    );
-  }
+  State<InkFrameMobileApp> createState() => _InkFrameMobileAppState();
 }
 
-class MobileShell extends StatefulWidget {
-  const MobileShell({super.key});
-
-  @override
-  State<MobileShell> createState() => _MobileShellState();
-}
-
-class _MobileShellState extends State<MobileShell> {
-  final MobileStudioController _ctrl = MobileStudioController();
-  int _tab = 0;
+class _InkFrameMobileAppState extends State<InkFrameMobileApp> {
+  late final MobileStudioController _ctrl = MobileStudioController(
+    persistent: widget.persistent,
+    store: widget.store,
+  );
 
   @override
   void initState() {
     super.initState();
     _ctrl.addListener(_onUpdate);
+    _ctrl.initialize();
   }
 
   @override
@@ -56,6 +51,38 @@ class _MobileShellState extends State<MobileShell> {
   void _onUpdate() {
     if (mounted) setState(() {});
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'InkFrame',
+      debugShowCheckedModeBanner: false,
+      themeMode: _ctrl.darkTheme ? ThemeMode.dark : ThemeMode.light,
+      theme: ThemeData(
+        scaffoldBackgroundColor: AppTheme.bg,
+        colorSchemeSeed: AppTheme.blue,
+        useMaterial3: true,
+      ),
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: AppTheme.blue,
+        useMaterial3: true,
+      ),
+      home: MobileShell(ctrl: _ctrl),
+    );
+  }
+}
+
+class MobileShell extends StatefulWidget {
+  final MobileStudioController ctrl;
+  const MobileShell({super.key, required this.ctrl});
+
+  @override
+  State<MobileShell> createState() => _MobileShellState();
+}
+
+class _MobileShellState extends State<MobileShell> {
+  int _tab = 0;
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -71,11 +98,13 @@ class _MobileShellState extends State<MobileShell> {
   Future<void> _pickImageAndEdit() async {
     final file = await openFile(acceptedTypeGroups: [
       const XTypeGroup(
-          label: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp']),
+        label: 'Images',
+        extensions: ['png', 'jpg', 'jpeg', 'webp'],
+      ),
     ]);
     if (file == null) return;
     final bytes = await file.readAsBytes();
-    await _ctrl.loadImage(bytes);
+    await widget.ctrl.loadImage(bytes, name: file.name);
     if (!mounted) return;
     _openEditor();
   }
@@ -84,7 +113,7 @@ class _MobileShellState extends State<MobileShell> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => EditorScreen(
-          ctrl: _ctrl,
+          ctrl: widget.ctrl,
           onPickImage: _pickImageAndEdit,
           onToast: _toast,
         ),
@@ -95,32 +124,35 @@ class _MobileShellState extends State<MobileShell> {
   void _openOta() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => OtaScreen(ctrl: _ctrl, onToast: _toast),
+        builder: (_) => OtaScreen(ctrl: widget.ctrl, onToast: _toast),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = widget.ctrl;
     final pages = [
       HomeScreen(
-        ctrl: _ctrl,
+        ctrl: ctrl,
         onPickImage: _pickImageAndEdit,
         onNavigateTab: (i) => setState(() => _tab = i),
         onOpenEditor: _openEditor,
         onToast: _toast,
       ),
       WorksScreen(
+        ctrl: ctrl,
         onPickImage: _pickImageAndEdit,
         onOpenEditor: _openEditor,
+        onToast: _toast,
       ),
       DeviceScreen(
-        ctrl: _ctrl,
+        ctrl: ctrl,
         onOpenOta: _openOta,
         onToast: _toast,
       ),
       MineScreen(
-        ctrl: _ctrl,
+        ctrl: ctrl,
         onNavigateTab: (i) => setState(() => _tab = i),
         onOpenOta: _openOta,
         onToast: _toast,
@@ -128,11 +160,13 @@ class _MobileShellState extends State<MobileShell> {
     ];
 
     return Scaffold(
-      backgroundColor: AppTheme.surface,
+      backgroundColor: ctrl.darkTheme ? null : AppTheme.surface,
       body: SafeArea(child: pages[_tab]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        backgroundColor: Colors.white.withValues(alpha: 0.94),
+        backgroundColor: ctrl.darkTheme
+            ? null
+            : Colors.white.withValues(alpha: 0.94),
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), label: '首页'),

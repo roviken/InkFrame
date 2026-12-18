@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:file_selector/file_selector.dart';
+// Keep compatibility with Flutter SDKs before Material was split out.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:inkframe_engine/inkframe_engine.dart';
 
 import '../ble_controller.dart';
+import '../models/artwork.dart';
 import '../theme.dart';
+
+enum _EditorPanelTab { adjust, crop, dither, text }
+
+enum _PreviewViewMode { epaper, original, compare }
 
 class EditorScreen extends StatefulWidget {
   final MobileStudioController ctrl;
@@ -25,41 +35,74 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   ui.Image? _previewImage;
+  ui.Image? _composedImage;
+  Uint8List? _lastPreviewBytes;
+  Uint8List? _lastComposedBytes;
+  _EditorPanelTab _activeTab = _EditorPanelTab.adjust;
+  _PreviewViewMode _viewMode = _PreviewViewMode.epaper;
+  String? _draggingLayerId;
 
   @override
   void initState() {
     super.initState();
-    widget.ctrl.addListener(_syncPreview);
-    _syncPreview();
+    widget.ctrl.addListener(_onControllerChanged);
+    _syncImages();
+    if (widget.ctrl.previewRgba == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.ctrl.previewRgba == null) {
+          widget.ctrl.recomputePreview();
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
-    widget.ctrl.removeListener(_syncPreview);
+    widget.ctrl.removeListener(_onControllerChanged);
     _previewImage?.dispose();
+    _composedImage?.dispose();
     super.dispose();
   }
 
-  Future<void> _syncPreview() async {
-    final rgba = widget.ctrl.previewRgba;
-    if (rgba == null) return;
-    final c = Completer<ui.Image>();
-    ui.decodeImageFromPixels(
-      rgba,
-      400,
-      300,
-      ui.PixelFormat.rgba8888,
-      c.complete,
-    );
-    final img = await c.future;
-    if (!mounted) {
-      img.dispose();
-      return;
+  void _onControllerChanged() {
+    if (mounted) {
+      setState(() {});
+      _syncImages();
     }
-    setState(() {
-      _previewImage?.dispose();
-      _previewImage = img;
-    });
+  }
+
+  Future<void> _syncImages() async {
+    final c = widget.ctrl;
+    final pBytes = c.previewRgba;
+    final cBytes = c.composedRgba;
+    final w = c.artwork.profile.width;
+    final h = c.artwork.profile.height;
+
+    if (pBytes != null && !identical(pBytes, _lastPreviewBytes)) {
+      _lastPreviewBytes = pBytes;
+      final img = await rgbaToUiImage(pBytes, w, h);
+      if (!mounted) {
+        img.dispose();
+        return;
+      }
+      setState(() {
+        _previewImage?.dispose();
+        _previewImage = img;
+      });
+    }
+
+    if (cBytes != null && !identical(cBytes, _lastComposedBytes)) {
+      _lastComposedBytes = cBytes;
+      final img = await rgbaToUiImage(cBytes, w, h);
+      if (!mounted) {
+        img.dispose();
+        return;
+      }
+      setState(() {
+        _composedImage?.dispose();
+        _composedImage = img;
+      });
+    }
   }
 
   Future<void> _sendToDevice() async {
@@ -71,9 +114,703 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  Future<void> _saveWork() async {
+    try {
+      final entry = await widget.ctrl.saveCurrentWork();
+      if (mounted) widget.onToast('已保存作品「${entry.name}」');
+    } catch (e) {
+      if (mounted) widget.onToast('保存失败: $e');
+    }
+  }
+
+  Future<void> _exportPng() async {
+    try {
+      final bytes = await widget.ctrl.exportPreviewPngBytes();
+      final suggested = '${widget.ctrl.artwork.name}.png';
+      final target = await getSaveLocation(
+        suggestedName: suggested,
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'PNG', extensions: ['png']),
+        ],
+      );
+      if (target != null) {
+        await File(target.path).writeAsBytes(bytes);
+        if (mounted) widget.onToast('已导出 PNG 到 ${target.path}');
+        return;
+      }
+      // On mobile targets where save dialog may be cancelled or unsupported,
+      // offer saving into works library instead if needed.
+    } catch (e) {
+      if (mounted) widget.onToast('导出失败: $e');
+    }
+  }
+
+  Future<void> _showRenameDialog() async {
+    final ctrl = TextEditingController(text: widget.ctrl.artwork.name);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名作品'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 32,
+          decoration: const InputDecoration(hintText: '输入作品名称'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (result != null && result.isNotEmpty) {
+      await widget.ctrl.renameCurrentArtwork(result);
+    }
+  }
+
+  Future<void> _showTemplateSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '选择内置模板',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              for (final tpl in mobileTemplates)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.dashboard_customize_outlined,
+                      color: AppTheme.blue),
+                  title: Text(tpl.title,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600)),
+                  subtitle: Text(tpl.subtitle,
+                      style:
+                          const TextStyle(fontSize: 12, color: AppTheme.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    widget.ctrl.loadTemplate(tpl.id);
+                    widget.onToast('已载入模板「${tpl.title}」');
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openTextLayerDialog({MobileTextLayer? existing}) async {
+    final c = widget.ctrl;
+    final textCtrl = TextEditingController(text: existing?.text ?? '');
+    var fontSize = existing?.fontSize ?? 28.0;
+    var color = existing?.color ?? c.artwork.profile.colors.ink(c.artwork.profile.colors.darkInk);
+    var bold = existing?.bold ?? true;
+    var align = existing?.align ?? 1;
+    final palette = c.artwork.profile.palette;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(existing == null ? '添加文字图层' : '编辑文字图层'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: textCtrl,
+                  autofocus: true,
+                  maxLines: 4,
+                  maxLength: 120,
+                  decoration: const InputDecoration(
+                    hintText: '输入要在墨水屏显示的文字…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('字号', style: TextStyle(fontSize: 12)),
+                    Text('${fontSize.round()} px',
+                        style: const TextStyle(
+                            fontSize: 12, color: AppTheme.muted)),
+                  ],
+                ),
+                Slider(
+                  min: 14,
+                  max: 72,
+                  value: fontSize.clamp(14.0, 72.0),
+                  onChanged: (v) => setDlgState(() => fontSize = v),
+                ),
+                const Text('墨水颜色', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    for (final hex in palette)
+                      GestureDetector(
+                        onTap: () => setDlgState(() => color = hex),
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: Color(hex),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: color == hex
+                                  ? AppTheme.blue
+                                  : const Color(0xFFD0D4E0),
+                              width: color == hex ? 3 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    FilterChip(
+                      label: const Text('粗体'),
+                      selected: bold,
+                      onSelected: (v) => setDlgState(() => bold = v),
+                    ),
+                    const SizedBox(width: 8),
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(
+                            value: 0, icon: Icon(Icons.format_align_left, size: 16)),
+                        ButtonSegment(
+                            value: 1, icon: Icon(Icons.format_align_center, size: 16)),
+                        ButtonSegment(
+                            value: 2, icon: Icon(Icons.format_align_right, size: 16)),
+                      ],
+                      selected: {align},
+                      onSelectionChanged: (s) =>
+                          setDlgState(() => align = s.first),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (textCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final text = textCtrl.text.trim();
+    textCtrl.dispose();
+    if (confirmed != true || text.isEmpty) return;
+
+    if (existing == null) {
+      await c.addTextLayer(
+        text: text,
+        fontSize: fontSize,
+        color: color,
+        bold: bold,
+        align: align,
+      );
+      setState(() => _activeTab = _EditorPanelTab.text);
+    } else {
+      await c.updateTextLayer(
+        existing.id,
+        text: text,
+        fontSize: fontSize,
+        color: color,
+        bold: bold,
+        align: align,
+      );
+    }
+  }
+
+  Offset _toCanvasPoint(Offset local, Size widgetSize) {
+    final cSize = widget.ctrl.artwork.canvasSize;
+    return Offset(
+      local.dx / widgetSize.width * cSize.width,
+      local.dy / widgetSize.height * cSize.height,
+    );
+  }
+
+  MobileTextLayer? _hitTestLayer(Offset canvasPt) {
+    final layers = widget.ctrl.artwork.layers;
+    final cSize = widget.ctrl.artwork.canvasSize;
+    for (var i = layers.length - 1; i >= 0; i--) {
+      if (layers[i].contains(canvasPt, cSize)) {
+        return layers[i];
+      }
+    }
+    return null;
+  }
+
+  Widget _buildInteractiveCanvas() {
+    final c = widget.ctrl;
+    final canvasSize = c.artwork.canvasSize;
+    final selected = c.selectedLayer;
+
+    Widget renderBox(ui.Image? img, {bool interactive = true}) {
+      return LayoutBuilder(
+        builder: (ctx, constraints) {
+          final boxSize = Size(constraints.maxWidth, constraints.maxHeight);
+          final content = Stack(
+            fit: StackFit.expand,
+            children: [
+              if (img != null)
+                RawImage(
+                  image: img,
+                  fit: BoxFit.fill,
+                  filterQuality: _viewMode == _PreviewViewMode.epaper
+                      ? FilterQuality.none
+                      : FilterQuality.medium,
+                )
+              else
+                Container(
+                  color: const Color(0xFFFAF4DF),
+                  child: const Center(
+                    child: Text(
+                      '正在生成墨水屏预览…',
+                      style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                    ),
+                  ),
+                ),
+              if (interactive && selected != null && selected.visible)
+                Builder(builder: (_) {
+                  final rect = selected.bounds(canvasSize);
+                  final sx = boxSize.width / canvasSize.width;
+                  final sy = boxSize.height / canvasSize.height;
+                  return Positioned(
+                    left: rect.left * sx,
+                    top: rect.top * sy,
+                    width: rect.width * sx,
+                    height: rect.height * sy,
+                    child: IgnorePointer(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AppTheme.blue, width: 1.5),
+                          borderRadius: BorderRadius.circular(4),
+                          color: AppTheme.blue.withValues(alpha: 0.08),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          );
+
+          if (!interactive) return content;
+
+          return GestureDetector(
+            onTapDown: (d) {
+              final pt = _toCanvasPoint(d.localPosition, boxSize);
+              final hit = _hitTestLayer(pt);
+              c.selectLayer(hit?.id);
+            },
+            onDoubleTapDown: (d) {
+              final pt = _toCanvasPoint(d.localPosition, boxSize);
+              final hit = _hitTestLayer(pt);
+              if (hit != null) {
+                _openTextLayerDialog(existing: hit);
+              }
+            },
+            onPanStart: (d) {
+              final pt = _toCanvasPoint(d.localPosition, boxSize);
+              final hit = _hitTestLayer(pt);
+              if (hit != null) {
+                c.selectLayer(hit.id);
+                _draggingLayerId = hit.id;
+              } else {
+                _draggingLayerId = null;
+              }
+            },
+            onPanUpdate: (d) {
+              final dx = d.delta.dx / boxSize.width * canvasSize.width;
+              final dy = d.delta.dy / boxSize.height * canvasSize.height;
+              if (_draggingLayerId != null) {
+                c.moveTextLayer(_draggingLayerId!, Offset(dx, dy));
+              } else {
+                c.panBy(Offset(dx, dy));
+              }
+            },
+            onPanEnd: (_) => _draggingLayerId = null,
+            child: content,
+          );
+        },
+      );
+    }
+
+    if (_viewMode == _PreviewViewMode.compare) {
+      return Row(
+        children: [
+          Expanded(
+            child: Column(
+              children: [
+                const Text('原图合成',
+                    style: TextStyle(fontSize: 10, color: AppTheme.muted)),
+                const SizedBox(height: 4),
+                AspectRatio(
+                  aspectRatio: canvasSize.aspectRatio,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: renderBox(_composedImage, interactive: false),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              children: [
+                const Text('墨水屏效果',
+                    style: TextStyle(fontSize: 10, color: AppTheme.muted)),
+                const SizedBox(height: 4),
+                AspectRatio(
+                  aspectRatio: canvasSize.aspectRatio,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: renderBox(_previewImage),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final displayImg =
+        _viewMode == _PreviewViewMode.original ? _composedImage : _previewImage;
+    return AspectRatio(
+      aspectRatio: canvasSize.aspectRatio,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: renderBox(displayImg),
+      ),
+    );
+  }
+
+  Widget _buildAdjustPanel() {
+    final c = widget.ctrl;
+    final art = c.artwork;
+    return mobileCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        children: [
+          _SliderRow(
+            label: '亮度',
+            valueText: art.brightness.round().toString(),
+            min: -80,
+            max: 80,
+            value: art.brightness,
+            onChanged: c.setBrightness,
+          ),
+          _SliderRow(
+            label: '对比度',
+            valueText: art.contrast.round().toString(),
+            min: -80,
+            max: 80,
+            value: art.contrast,
+            onChanged: c.setContrast,
+          ),
+          _SliderRow(
+            label: '饱和度',
+            valueText: art.saturation.round().toString(),
+            min: -80,
+            max: 80,
+            value: art.saturation,
+            onChanged: c.setSaturation,
+          ),
+          const Divider(height: 1, color: Color(0xFFF0F1F5)),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('细节增强', style: TextStyle(fontSize: 12)),
+            subtitle: const Text('锐化边缘纹理，提升抖动后清晰度',
+                style: TextStyle(fontSize: 10, color: AppTheme.muted)),
+            value: art.detailBoost,
+            onChanged: c.setDetailBoost,
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: c.resetColorAdjustments,
+              icon: const Icon(Icons.refresh, size: 15),
+              label: const Text('重置调色', style: TextStyle(fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCropPanel() {
+    final c = widget.ctrl;
+    final art = c.artwork;
+    return mobileCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('适配方式',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final mode in MobileFitMode.values)
+                ChoiceChip(
+                  label: Text(mode.label, style: const TextStyle(fontSize: 11)),
+                  selected: art.fitMode == mode,
+                  onSelected: (_) => c.setFitMode(mode),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _SliderRow(
+            label: '缩放',
+            valueText: '${(art.zoom * 100).round()}%',
+            min: 0.4,
+            max: 4.0,
+            value: art.zoom,
+            onChanged: c.setZoom,
+          ),
+          _SliderRow(
+            label: '微调旋转',
+            valueText: '${art.angle.round()}°',
+            min: -45,
+            max: 45,
+            value: art.angle,
+            onChanged: c.setFineAngle,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => c.rotateQuarterTurns(-1),
+                icon: const Icon(Icons.rotate_left, size: 16),
+                label: const Text('左转90°', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => c.rotateQuarterTurns(1),
+                icon: const Icon(Icons.rotate_right, size: 16),
+                label: const Text('右转90°', style: TextStyle(fontSize: 11)),
+              ),
+              FilterChip(
+                label: const Text('水平翻转', style: TextStyle(fontSize: 11)),
+                selected: art.flipX,
+                onSelected: (_) => c.toggleFlipX(),
+              ),
+              FilterChip(
+                label: const Text('垂直翻转', style: TextStyle(fontSize: 11)),
+                selected: art.flipY,
+                onSelected: (_) => c.toggleFlipY(),
+              ),
+              TextButton.icon(
+                onPressed: c.resetTransform,
+                icon: const Icon(Icons.center_focus_strong, size: 16),
+                label: const Text('重置构图', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDitherPanel() {
+    final c = widget.ctrl;
+    final art = c.artwork;
+    final methods = art.profile.colors.methods;
+    return mobileCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('四色抖动', style: TextStyle(fontSize: 12)),
+            subtitle: Text(
+              art.ditherEnabled
+                  ? '当前算法: ${ditherDisplayName(art.dither)}'
+                  : '已关闭抖动，使用最近色直出',
+              style: const TextStyle(fontSize: 10, color: AppTheme.muted),
+            ),
+            value: art.ditherEnabled,
+            onChanged: c.setDitherEnabled,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final d in methods)
+                ChoiceChip(
+                  label: Text(ditherDisplayName(d),
+                      style: const TextStyle(fontSize: 11)),
+                  selected: art.effectiveDither == d,
+                  onSelected: (_) => c.setDither(d),
+                ),
+            ],
+          ),
+          const Divider(height: 20, color: Color(0xFFF0F1F5)),
+          const Text('屏幕配置（预览）',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final profile in DisplayProfile.values)
+                ChoiceChip(
+                  label: Text(
+                    '${profile.colors.id} · ${profile.display.resolution}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  selected: art.profile == profile,
+                  onSelected: (_) => c.setDisplayProfile(profile),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextPanel() {
+    final c = widget.ctrl;
+    final layers = c.artwork.layers;
+    return mobileCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('文字图层 (${layers.length})',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600)),
+              FilledButton.icon(
+                onPressed: () => _openTextLayerDialog(),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('添加文字', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          if (layers.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text('暂无文字图层，点击上方「添加文字」可在画布中自由拖动排版',
+                    style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+              ),
+            )
+          else
+            for (final layer in layers)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: c.selectedLayerId == layer.id
+                      ? AppTheme.blue.withValues(alpha: 0.08)
+                      : AppTheme.tileBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: c.selectedLayerId == layer.id
+                        ? AppTheme.blue
+                        : Colors.transparent,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Color(layer.color),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFD0D4E0)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => c.selectLayer(layer.id),
+                        child: Text(
+                          layer.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        layer.visible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 18,
+                      ),
+                      onPressed: () =>
+                          c.updateTextLayer(layer.id, visible: !layer.visible),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: () => _openTextLayerDialog(existing: layer),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.delete_outline,
+                          size: 18, color: Colors.redAccent),
+                      onPressed: () => c.deleteTextLayer(layer.id),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.ctrl;
+    final inks = c.artwork.profile.colors.inks;
     return Scaffold(
       backgroundColor: AppTheme.surface,
       body: SafeArea(
@@ -81,20 +818,52 @@ class _EditorScreenState extends State<EditorScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.chevron_left, size: 28),
                 ),
-                const Text('图片编辑',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _showRenameDialog,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('图片编辑',
+                            style: TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w700)),
+                        Text(
+                          '${c.artwork.name}${c.hasUnsavedChanges ? ' · 未保存' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '撤销',
+                  onPressed: c.canUndo ? c.undo : null,
+                  icon: const Icon(Icons.undo, size: 20),
+                ),
+                IconButton(
+                  tooltip: '重做',
+                  onPressed: c.canRedo ? c.redo : null,
+                  icon: const Icon(Icons.redo, size: 20),
+                ),
+                IconButton(
+                  tooltip: '保存作品',
+                  onPressed: _saveWork,
+                  icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                ),
                 InkWell(
                   onTap: c.transferring ? null : _sendToDevice,
                   borderRadius: BorderRadius.circular(18),
                   child: Ink(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
                       gradient: AppTheme.primaryGradient,
                       borderRadius: BorderRadius.circular(18),
@@ -108,130 +877,128 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SegmentedButton<_PreviewViewMode>(
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  segments: const [
+                    ButtonSegment(
+                        value: _PreviewViewMode.epaper,
+                        label: Text('墨水屏', style: TextStyle(fontSize: 11))),
+                    ButtonSegment(
+                        value: _PreviewViewMode.original,
+                        label: Text('原图', style: TextStyle(fontSize: 11))),
+                    ButtonSegment(
+                        value: _PreviewViewMode.compare,
+                        label: Text('对比', style: TextStyle(fontSize: 11))),
+                  ],
+                  selected: {_viewMode},
+                  onSelectionChanged: (v) =>
+                      setState(() => _viewMode = v.first),
+                ),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: widget.onPickImage,
+                      icon: const Icon(Icons.photo_library_outlined, size: 16),
+                      label: const Text('导入', style: TextStyle(fontSize: 12)),
+                    ),
+                    TextButton.icon(
+                      onPressed: _showTemplateSheet,
+                      icon: const Icon(Icons.dashboard_customize_outlined,
+                          size: 16),
+                      label: const Text('模板', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: const Color(0xFFF0F2F9),
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF262A3B)
+                    : const Color(0xFFF0F2F9),
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: AspectRatio(
-                aspectRatio: 4 / 3,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: _previewImage != null
-                      ? RawImage(image: _previewImage, fit: BoxFit.cover)
-                      : Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xFF123454),
-                                Color(0xFFF8D7AA),
-                                Color(0xFFE74B38),
-                                Color(0xFF173D3B),
-                              ],
-                            ),
-                          ),
-                          child: const Center(
-                            child: Text('点击「选择图片」导入照片',
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600)),
-                          ),
-                        ),
-                ),
-              ),
+              child: _buildInteractiveCanvas(),
             ),
             const SizedBox(height: 12),
             Row(
               children: [
                 _ToolBtn(
-                    icon: Icons.crop,
-                    label: '导入',
-                    onTap: widget.onPickImage),
+                  icon: Icons.tune,
+                  label: '调色',
+                  active: _activeTab == _EditorPanelTab.adjust,
+                  onTap: () =>
+                      setState(() => _activeTab = _EditorPanelTab.adjust),
+                ),
                 const SizedBox(width: 7),
                 _ToolBtn(
-                    icon: Icons.tune,
-                    label: '调整',
-                    onTap: () => widget.onToast('请使用下方滑块调节对比度')),
+                  icon: Icons.crop_rotate,
+                  label: '构图',
+                  active: _activeTab == _EditorPanelTab.crop,
+                  onTap: () => setState(() => _activeTab = _EditorPanelTab.crop),
+                ),
                 const SizedBox(width: 7),
                 _ToolBtn(
-                    icon: Icons.blur_on,
-                    label: '抖动',
-                    onTap: () async {
-                      final values = Dither.values;
-                      c.dither =
-                          values[(values.indexOf(c.dither) + 1) % values.length];
-                      await c.recomputePreview();
-                      widget.onToast('抖动算法: ${c.dither.name}');
-                    }),
+                  icon: Icons.blur_on,
+                  label: '抖动',
+                  active: _activeTab == _EditorPanelTab.dither,
+                  onTap: () =>
+                      setState(() => _activeTab = _EditorPanelTab.dither),
+                ),
                 const SizedBox(width: 7),
                 _ToolBtn(
-                    icon: Icons.text_fields,
-                    label: '文字',
-                    onTap: () => widget.onToast('文字图层即将开放')),
+                  icon: Icons.text_fields,
+                  label: '文字',
+                  active: _activeTab == _EditorPanelTab.text,
+                  onTap: () => setState(() => _activeTab = _EditorPanelTab.text),
+                ),
               ],
             ),
+            const SizedBox(height: 12),
+            switch (_activeTab) {
+              _EditorPanelTab.adjust => _buildAdjustPanel(),
+              _EditorPanelTab.crop => _buildCropPanel(),
+              _EditorPanelTab.dither => _buildDitherPanel(),
+              _EditorPanelTab.text => _buildTextPanel(),
+            },
             const SizedBox(height: 14),
-            const Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('四色墨水屏预览',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                Text('400 × 300',
-                    style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+                Text(
+                  c.artwork.profile == DisplayProfile.c4
+                      ? '四色墨水屏预览'
+                      : '三色墨水屏预览',
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                Text(c.artwork.profile.display.resolution,
+                    style:
+                        const TextStyle(fontSize: 11, color: AppTheme.muted)),
               ],
             ),
             const SizedBox(height: 10),
-            const Row(
+            Row(
               children: [
-                _Swatch(color: Color(0xFF222222), label: '黑色', dark: true),
-                SizedBox(width: 7),
-                _Swatch(color: Colors.white, label: '白色', dark: false),
-                SizedBox(width: 7),
-                _Swatch(color: Color(0xFFE84636), label: '红色', dark: true),
-                SizedBox(width: 7),
-                _Swatch(color: Color(0xFFF5C72D), label: '黄色', dark: false),
-              ],
-            ),
-            const SizedBox(height: 13),
-            mobileCard(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('对比度', style: TextStyle(fontSize: 12)),
-                      Expanded(
-                        child: Slider(
-                          value: c.contrast,
-                          onChanged: (v) => setState(() => c.contrast = v),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 1, color: Color(0xFFF0F1F5)),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('细节增强', style: TextStyle(fontSize: 12)),
-                    value: c.detailBoost,
-                    onChanged: (v) => setState(() => c.detailBoost = v),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFF0F1F5)),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('四色抖动', style: TextStyle(fontSize: 12)),
-                    value: c.ditherEnabled,
-                    onChanged: (v) async {
-                      setState(() => c.ditherEnabled = v);
-                      await c.recomputePreview();
-                    },
+                for (var i = 0; i < inks.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 7),
+                  _Swatch(
+                    color: Color(inks[i].argb),
+                    label: '${inks[i].label}色',
+                    dark: Color(inks[i].argb).computeLuminance() < 0.45,
                   ),
                 ],
-              ),
+              ],
             ),
             if (c.transferring) ...[
               const SizedBox(height: 14),
@@ -244,9 +1011,11 @@ class _EditorScreenState extends State<EditorScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(c.transferStatus,
-                            style: const TextStyle(
-                                fontSize: 12, color: AppTheme.muted)),
+                        Expanded(
+                          child: Text(c.transferStatus,
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppTheme.muted)),
+                        ),
                         TextButton(
                           onPressed: c.cancelImageSend,
                           child: const Text('取消发送'),
@@ -258,6 +1027,38 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ],
             const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _saveWork,
+                    icon: const Icon(Icons.save_outlined, size: 17),
+                    label: const Text('保存到作品'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _exportPng,
+                    icon: const Icon(Icons.download_outlined, size: 17),
+                    label: const Text('导出 PNG'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             gradientButton(
               label: c.transferring ? '正在发送…' : '发送到 InkFrame →',
               onTap: c.transferring ? null : _sendToDevice,
@@ -269,14 +1070,71 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 }
 
-class _ToolBtn extends StatelessWidget {
-  final IconData icon;
+class _SliderRow extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
-  const _ToolBtn({required this.icon, required this.label, required this.onTap});
+  final String valueText;
+  final double min;
+  final double max;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  const _SliderRow({
+    required this.label,
+    required this.valueText,
+    required this.min,
+    required this.max,
+    required this.value,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 56,
+          child: Text(label, style: const TextStyle(fontSize: 12)),
+        ),
+        Expanded(
+          child: Slider(
+            min: min,
+            max: max,
+            value: value.clamp(min, max),
+            onChanged: onChanged,
+          ),
+        ),
+        SizedBox(
+          width: 40,
+          child: Text(
+            valueText,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ToolBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _ToolBtn({
+    required this.icon,
+    required this.label,
+    this.active = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = active
+        ? Colors.white
+        : (isDark ? const Color(0xFFC5CAE0) : const Color(0xFF596074));
     return Expanded(
       child: InkWell(
         onTap: onTap,
@@ -284,16 +1142,17 @@ class _ToolBtn extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFFF4F5FB),
+            gradient: active ? AppTheme.primaryGradient : null,
+            color: active
+                ? null
+                : (isDark ? const Color(0xFF262A3B) : const Color(0xFFF4F5FB)),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             children: [
-              Icon(icon, size: 18, color: const Color(0xFF596074)),
+              Icon(icon, size: 18, color: fg),
               const SizedBox(height: 4),
-              Text(label,
-                  style:
-                      const TextStyle(fontSize: 11, color: Color(0xFF596074))),
+              Text(label, style: TextStyle(fontSize: 11, color: fg)),
             ],
           ),
         ),

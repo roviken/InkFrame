@@ -1,4 +1,6 @@
 import 'package:file_selector/file_selector.dart';
+// Keep compatibility with Flutter SDKs before Material was split out.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../ble_controller.dart';
@@ -16,9 +18,36 @@ class DeviceScreen extends StatelessWidget {
     required this.onToast,
   });
 
+  Future<void> _confirmForgetDevice(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清除设备配对记录'),
+        content: const Text('将断开当前连接并清除自动连接记录。如需硬件重置，请长按设备物理按键。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确认')),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ctrl.forgetSavedDevice();
+      onToast('已清除本地设备配对记录');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final dev = ctrl.connectedDevice;
+    final fwVersion = dev != null
+        ? (ctrl.connectedFirmwareVersion ?? '未上报')
+        : '等待连接';
+    final model = ctrl.deviceModel ?? '4.2″ C4';
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
@@ -63,7 +92,11 @@ class DeviceScreen extends StatelessWidget {
                             fontSize: 14, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     Text(
-                      dev != null ? '● 已连接' : '○ 未连接（点击右上角扫描）',
+                      ctrl.connecting
+                          ? '● 正在连接…'
+                          : dev != null
+                              ? '● 已连接'
+                              : '○ 未连接（点击右上角扫描）',
                       style: TextStyle(
                         fontSize: 11,
                         color: dev != null ? AppTheme.green : AppTheme.muted,
@@ -95,15 +128,19 @@ class DeviceScreen extends StatelessWidget {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.bluetooth,
-                        color: (d.name ?? '').startsWith('InkFrame')
+                        color: isInkFrameBleDevice(d)
                             ? AppTheme.blue
                             : AppTheme.muted),
                     title: Text(d.name ?? 'Unknown',
                         style: const TextStyle(fontSize: 12)),
-                    subtitle: Text(d.deviceId,
-                        style: const TextStyle(fontSize: 10)),
+                    subtitle: Text(
+                      '${d.deviceId}${d.rssi != null ? ' · ${d.rssi} dBm' : ''}',
+                      style: const TextStyle(fontSize: 10),
+                    ),
                     trailing: TextButton(
-                      onPressed: () => ctrl.toggleConnect(d),
+                      onPressed: ctrl.connecting
+                          ? null
+                          : () => ctrl.toggleConnect(d),
                       child: Text(dev?.deviceId == d.deviceId ? '断开' : '连接'),
                     ),
                   ),
@@ -116,13 +153,15 @@ class DeviceScreen extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Column(
             children: [
-              const _DevLine(title: '设备型号', value: '4.2″ C4'),
+              _DevLine(title: '设备型号', value: model),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
-              const _DevLine(title: '分辨率', value: '400 × 300'),
+              _DevLine(
+                  title: '分辨率',
+                  value: ctrl.artwork.profile.display.resolution),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               const _DevLine(title: '驱动 IC', value: 'JD79668'),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
-              const _DevLine(title: '固件版本', value: 'v1.2.0'),
+              _DevLine(title: '固件版本', value: fwVersion),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _DevLine(title: '设备 ID', value: dev?.deviceId ?? '未连接'),
             ],
@@ -142,13 +181,13 @@ class DeviceScreen extends StatelessWidget {
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _DevLine(
                   title: '重新配对',
-                  value: '开始 ›',
-                  onTap: () => ctrl.startScan()),
+                  value: ctrl.scanning ? '扫描中…' : '开始 ›',
+                  onTap: ctrl.scanning ? null : () => ctrl.startScan()),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _DevLine(
-                  title: '恢复出厂设置',
+                  title: '清除配对记录',
                   value: '›',
-                  onTap: () => onToast('请长按设备按键确认重置')),
+                  onTap: () => _confirmForgetDevice(context)),
             ],
           ),
         ),
@@ -159,7 +198,10 @@ class DeviceScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('固件更新 · BLE OTA',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ink)),
               const SizedBox(height: 6),
               const Text('通过蓝牙安全推送 .ifw 固件包至 ESP32-C3 双 OTA 分区，支持失败自动回滚。',
                   style: TextStyle(fontSize: 11, color: Color(0xFF77758E))),
@@ -202,6 +244,10 @@ class OtaScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dev = ctrl.connectedDevice;
+    final currentFw = dev != null
+        ? '当前版本 ${ctrl.connectedFirmwareVersion ?? "未上报"}'
+        : '未连接设备';
+
     return Scaffold(
       backgroundColor: AppTheme.surface,
       body: SafeArea(
@@ -231,7 +277,7 @@ class OtaScreen extends StatelessWidget {
                   ],
                 ),
                 IconButton(
-                  onPressed: _pickIfw,
+                  onPressed: ctrl.otaBusy ? null : _pickIfw,
                   style: IconButton.styleFrom(
                       backgroundColor: const Color(0xFFF0F2F9)),
                   icon: const Icon(Icons.folder_open, size: 19),
@@ -259,8 +305,8 @@ class OtaScreen extends StatelessWidget {
                                     ? AppTheme.green
                                     : AppTheme.muted)),
                         const SizedBox(height: 4),
-                        const Text('当前版本 v1.2.0',
-                            style: TextStyle(
+                        Text(currentFw,
+                            style: const TextStyle(
                                 fontSize: 11, color: AppTheme.muted)),
                       ],
                     ),
@@ -277,17 +323,19 @@ class OtaScreen extends StatelessWidget {
                       title: '升级包 (.ifw)',
                       value: ctrl.ifwFileName.isEmpty
                           ? '点击选择 ›'
-                          : ctrl.ifwFileName,
-                      onTap: _pickIfw),
+                          : '${ctrl.ifwFileName} (${(ctrl.ifwBytes!.length / 1024).round()} KB)',
+                      onTap: ctrl.otaBusy ? null : _pickIfw),
                   const Divider(height: 1, color: Color(0xFFF0F1F5)),
                   _DevLine(
                       title: '验签公钥 (.pem)',
                       value: ctrl.publicKeyPem == null ? '点击选择 ›' : '已加载 ›',
-                      onTap: _pickPem),
+                      onTap: ctrl.otaBusy ? null : _pickPem),
                   const Divider(height: 1, color: Color(0xFFF0F1F5)),
                   const _DevLine(title: '升级方式', value: 'BLE OTA'),
                   const Divider(height: 1, color: Color(0xFFF0F1F5)),
-                  const _DevLine(title: '目标设备', value: 'ESP32-C3'),
+                  _DevLine(
+                      title: '目标型号',
+                      value: ctrl.deviceModel ?? 'ESP32-C3 (C4)'),
                 ],
               ),
             ),
@@ -298,8 +346,10 @@ class OtaScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('升级前请确认',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.ink)),
                   const SizedBox(height: 6),
                   const Text(
                     '保持设备电量充足，并在升级期间让手机靠近设备。不要关闭应用或断开设备电源。',
@@ -309,9 +359,21 @@ class OtaScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     LinearProgressIndicator(value: ctrl.otaProgress),
                     const SizedBox(height: 6),
-                    Text(ctrl.otaStatus,
-                        style: const TextStyle(
-                            fontSize: 11, color: AppTheme.muted)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(ctrl.otaStatus,
+                              style: const TextStyle(
+                                  fontSize: 11, color: AppTheme.muted)),
+                        ),
+                        if (ctrl.otaBusy)
+                          TextButton(
+                            onPressed: ctrl.cancelOtaUpgrade,
+                            child: const Text('中止升级'),
+                          ),
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 12),
                   gradientButton(

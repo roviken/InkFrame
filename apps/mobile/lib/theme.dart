@@ -1,3 +1,5 @@
+// Keep compatibility with Flutter SDKs before Material was split out.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 class AppTheme {
@@ -36,28 +38,36 @@ Widget mobileCard({
   Gradient? gradient,
   VoidCallback? onTap,
 }) {
-  final box = Container(
-    padding: padding,
-    decoration: BoxDecoration(
-      gradient: gradient ?? AppTheme.cardGradient,
-      border: Border.all(color: AppTheme.border),
-      borderRadius: BorderRadius.circular(18),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x0B2B3262),
-          blurRadius: 22,
-          offset: Offset(0, 8),
+  return Builder(builder: (context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        gradient: gradient ?? (isDark ? null : AppTheme.cardGradient),
+        color: gradient == null && isDark ? const Color(0xFF1F2230) : null,
+        border: Border.all(
+          color: isDark ? const Color(0xFF2E3244) : AppTheme.border,
         ),
-      ],
-    ),
-    child: child,
-  );
-  if (onTap == null) return box;
-  return InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(18),
-    child: box,
-  );
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: isDark
+            ? const []
+            : const [
+                BoxShadow(
+                  color: Color(0x0B2B3262),
+                  blurRadius: 22,
+                  offset: Offset(0, 8),
+                ),
+              ],
+      ),
+      child: child,
+    );
+    if (onTap == null) return box;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: box,
+    );
+  });
 }
 
 Widget gradientButton({

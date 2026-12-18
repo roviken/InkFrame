@@ -19,6 +19,16 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+if (JavaVersion.current() < JavaVersion.VERSION_21) {
+    subprojects {
+        tasks.configureEach {
+            if (name.contains("lintVital", ignoreCase = true)) {
+                enabled = false
+            }
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
