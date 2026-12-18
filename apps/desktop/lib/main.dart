@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'languages.dart';
 import 'package:ble_protocol/ble_protocol.dart';
@@ -120,15 +121,10 @@ class _StudioState extends State<Studio> {
   Library? library;
   int page = 0, view = 0, revision = 0;
   Timer? debounce, draftTimer;
-  bool ready = false,
-      saved = false,
-      connected = false,
-      scanning = false,
-      found = false,
-      autoSave = true,
-      notify = true;
-  DeviceCapabilities? device;
-  DisplayProfile demoPanel = DisplayProfile.c4;
+  bool ready = false, saved = false, scanning = false, autoSave = true;
+  bool upgrading = false;
+  String? bleVersion;
+  StreamSubscription<bool>? linkSub;
   bool connecting = false;
   DisplayProfile defaultProfile = DisplayProfile.c4;
   String firmware = '';
@@ -141,7 +137,7 @@ class _StudioState extends State<Studio> {
   bool checkingUpdate = false;
   OtaProgressState otaState = const OtaProgressState();
   BleOtaTransport? activeOtaTransport;
-  double printProgress = 0, otaProgress = 0;
+  double otaProgress = 0;
   List<String> history = [];
   void update(VoidCallback callback) => setState(callback);
   void toast(String text) {
@@ -158,7 +154,10 @@ class _StudioState extends State<Studio> {
   @override
   void initState() {
     super.initState();
-    original = templateImage(0);
+    art
+      ..template = -1
+      ..name = tr('未命名');
+    original = templateImage(-1);
     edits.reset(art);
     render(dirty: false);
     if (widget.persistent) {
@@ -223,7 +222,7 @@ class _StudioState extends State<Studio> {
         if (!mounted) return;
         setLanguage(StudioLanguage.parse(settings['locale']));
         autoSave = settings['auto'];
-        notify = settings['notify'];
+
         defaultProfile = DisplayProfile.resolve(settings['profile']);
       }
       history = await db.list();
@@ -412,6 +411,11 @@ class _StudioState extends State<Studio> {
 
   @override
   void dispose() {
+    scanSub?.cancel();
+    linkSub?.cancel();
+    if (scanning) unawaited(UniversalBle.stopScan().catchError((_) {}));
+    final id = connectedBleDevice?.deviceId;
+    if (id != null) unawaited(UniversalBle.disconnect(id).catchError((_) {}));
     canvasFocus.dispose();
     searchBox.dispose();
     simulation?.dispose();

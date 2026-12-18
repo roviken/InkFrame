@@ -34,6 +34,11 @@ void main() {
     await tester.pump();
     expect(find.text('Canvas'), findsOneWidget);
     final Artwork art = state.art;
+    art
+      ..template = 0
+      ..name = 'Forest cabin';
+    state.original.dispose();
+    state.original = templateImage(0);
     final title = Lettering('FOREST',
         center: const Offset(116, 51), size: 36, color: 0xfffaf7e8);
     title.font = fontFamilies.indexOf("Arial");

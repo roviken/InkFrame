@@ -192,7 +192,7 @@ class Artwork {
   double angle = 0;
   final calibration = <String, List<int>>{};
   List<int> get palette => calibration[profile.id] ?? profile.palette;
-  String name = 'Demo Landscape';
+  String name = 'Forest cabin';
   final texts = <Lettering>[];
   double zoom = 1;
   Offset pan = Offset.zero;

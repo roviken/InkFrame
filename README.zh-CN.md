@@ -3,7 +3,7 @@
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。设备发现、连接、打印和 OTA 均为模拟。
+InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。支持 BLE 扫描、连接和签名固件升级。当前固件没有图片接收服务，可将作品导出为 PNG。
 
 ![InkFrame Studio](docs/studio.png)
 

@@ -285,33 +285,32 @@ extension Editor on _StudioState {
         layers(),
         gap,
         panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          heading(tr('输出设备'), connected ? tr('已连接 · 演示') : tr('未连接 · 演示')),
+          heading(tr('输出设备'), connectionLabel),
           gap,
           Row(children: [
             const Icon(Icons.developer_board, color: blue),
             gap,
             Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  label('ESP32-C3', bold: true),
-                  label(device?.panel.label ?? tr('BLE · 演示'),
-                      size: 11, color: muted)
-                ])),
-            button(connected ? tr('断开连接') : tr('连接设备'), connect)
+                child: Tooltip(
+                    message: currentName,
+                    child: label(connected ? currentName : tr('设备连接'),
+                        bold: true))),
+            button(
+                connected ? tr('断开连接') : tr('连接设备'),
+                busy || connecting || scanning
+                    ? null
+                    : () {
+                        final d = connectedBleDevice;
+                        if (d == null) {
+                          update(() => page = 3);
+                        } else {
+                          toggleRealBleDevice(d);
+                        }
+                      })
           ]),
-          gap,
-          const Divider(color: line),
-          gap,
-          heading(tr('准备打印'), tr('PRINT')),
-          gap,
-          button(
-              tr('发送到墨水屏（模拟）'), ready && !busy ? () => simulate(false) : null,
-              primary: true, icon: Icons.print_outlined),
-          if (printProgress > 0) ...[
+          if (connected) ...[
             gap,
-            LinearProgressIndicator(value: printProgress),
-            label(printProgress == 1 ? tr('模拟打印完成') : tr('正在模拟发送…'), size: 11)
+            label(tr('设备未提供图片传输服务'), size: 11, color: muted, lines: 2)
           ]
         ]))
       ]);

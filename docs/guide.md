@@ -2,7 +2,7 @@
 
 A cross-platform e-paper creative studio for image editing, color conversion, BLE printing and ESP32 firmware updates.
 
-InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。设备发现、连接、打印和 OTA 均为模拟。
+InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。支持 BLE 扫描、连接和签名固件升级。当前固件没有图片接收服务，可将作品导出为 PNG。
 
 ![InkFrame Studio](studio.png)
 
@@ -57,9 +57,9 @@ flutter run -d windows
 
 macOS 最后一条命令使用 `flutter run -d macos`。首次初始化只生成缺失的 Windows 和 macOS 原生工程，保留已有目录。发布前需确定正式应用标识和签名。
 
-## 演示设备
+## 连接设备
 
-在「设备连接」选择演示设备面板，再连接。设备型号独立于作品。两者不匹配时，请切换作品的屏幕型号，或断开后更改演示面板再连接。[查看支持范围](display-compatibility/README.md)。
+在「设备连接」开始扫描并选择目标。连接后客户端检查 InkFrame OTA 服务及控制、数据特征。广播型号仅用于选择升级包，未提供固件版本时显示「未上报」。升级后请重新连接核对版本。更换作品不会改变设备型号。
 
 ## 编译固件
 
@@ -74,6 +74,6 @@ idf.py build
 
 ## 开发计划
 
-下一步验证两种屏幕的真实色板和像素布局，完成图片转换与实屏对照。随后开发 BLE 打印、OTA 和移动端。
+下一步验证两种屏幕的真实色板和像素布局，完成图片转换与实屏对照。随后开发 BLE 打印和移动端。
 
 参阅[架构说明](architecture.md)和[贡献指南](CONTRIBUTING.md)。本项目采用 [MIT 许可证](../LICENSE)。

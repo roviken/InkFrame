@@ -62,23 +62,3 @@ final class DeviceCapabilities {
 Future<DeviceCapabilities> negotiate(CapabilityTransport transport) async =>
     DeviceCapabilities.parse(
         await transport.readCapabilities().timeout(const Duration(seconds: 5)));
-
-final class DemoTransport implements CapabilityTransport {
-  final DisplayProfile panel;
-  DemoTransport(this.panel);
-  @override
-  Future<List<int>> readCapabilities() async => utf8.encode(jsonEncode({
-        'protocol': 1,
-        'profile_id': panel.id,
-        'width': panel.width,
-        'height': panel.height,
-        'color_id': panel.colors.id,
-        'color_count': panel.palette.length,
-        'encoding': panel.encoding?.format,
-        'encoding_version': panel.encoding?.version,
-        'adapter_id': panel.driver?.adapterId,
-        'max_chunk': 180,
-        'max_frame': panel.width * panel.height * 4,
-        'print': false
-      }));
-}

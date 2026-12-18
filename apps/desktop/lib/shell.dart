@@ -153,8 +153,11 @@ extension Shell on _StudioState {
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                        label('InkFrame_C3A7', size: 12, bold: true),
-                        label(connected ? tr('● 已连接 · 演示') : tr('● 未连接 · 演示'),
+                        Tooltip(
+                            message: connected ? currentName : tr('设备连接'),
+                            child: label(connected ? currentName : tr('设备连接'),
+                                size: 11, bold: true)),
+                        label('● $connectionLabel',
                             color: connected ? green : muted, size: 11)
                       ]))
                 ]),
@@ -260,8 +263,13 @@ extension Shell on _StudioState {
             label(tr('InkFrame Studio     Local Workspace'),
                 color: muted, size: 11),
             const Spacer(),
-            label(connected ? tr('演示设备已连接') : tr('准备就绪'),
-                color: muted, size: 11)
+            Flexible(
+                child: label(
+                    connected
+                        ? '$connectionLabel · $currentName'
+                        : connectionLabel,
+                    color: muted,
+                    size: 11))
           ]))
     ]));
   }

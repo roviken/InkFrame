@@ -86,7 +86,7 @@ void main() {
   test('negotiation rejects unknown, mismatched, malformed and unsafe claims',
       () async {
     for (final p in DisplayProfile.values) {
-      final transport = DemoTransport(p);
+      final transport = _FixtureTransport(p);
       final info = await negotiate(transport);
       expect(info.panel, same(p));
       expect(info.canPrint, false);
@@ -118,4 +118,24 @@ void main() {
     expect(
         () => DeviceCapabilities.parse(Uint8List(4097)), throwsFormatException);
   });
+}
+
+final class _FixtureTransport implements CapabilityTransport {
+  final DisplayProfile panel;
+  _FixtureTransport(this.panel);
+  @override
+  Future<List<int>> readCapabilities() async => utf8.encode(jsonEncode({
+        'protocol': 1,
+        'profile_id': panel.id,
+        'width': panel.width,
+        'height': panel.height,
+        'color_id': panel.colors.id,
+        'color_count': panel.palette.length,
+        'encoding': panel.encoding?.format,
+        'encoding_version': panel.encoding?.version,
+        'adapter_id': panel.driver?.adapterId,
+        'max_chunk': 180,
+        'max_frame': panel.width * panel.height * 4,
+        'print': false
+      }));
 }
