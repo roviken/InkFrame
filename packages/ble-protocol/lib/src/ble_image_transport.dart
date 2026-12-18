@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'control_inbox.dart';
 import 'image_frames.dart';
 import 'ota_frames.dart';
 
@@ -35,9 +36,18 @@ class BleImageTransport {
 
   void requestAbort() => _aborted = true;
 
-  Future<ImgCtrlFrame> _waitResponse(
-      bool Function(ImgCtrlFrame) predicate, Duration timeout) {
-    return transport.controlStream.firstWhere(predicate).timeout(timeout);
+  Future<void> _bestEffortAbort(ControlInbox<ImgCtrlFrame> inbox) async {
+    try {
+      await transport.sendControl(
+        ImgCtrlFrame(ImgOpcode.abort, 1, Uint8List(0)).encode(),
+      );
+      await inbox.nextMatching(
+        (f) => f.opcode == ImgOpcode.result,
+        ackTimeout,
+      );
+    } catch (_) {
+      // Preserve the primary transfer error if abort cannot be acknowledged.
+    }
   }
 
   Future<void> sendFrame({
@@ -50,110 +60,213 @@ class BleImageTransport {
     _aborted = false;
     final total = encodedBytes.length;
     final frameCrc = otaCrc32(encodedBytes);
+    final inbox = ControlInbox<ImgCtrlFrame>(transport.controlStream);
+    var sessionOpen = false;
 
-    final beginFuture = _waitResponse(
-      (f) => f.opcode == ImgOpcode.info || f.opcode == ImgOpcode.result,
-      ackTimeout,
-    );
-    await transport.sendControl(
-      ImgCtrlFrame(
-        ImgOpcode.begin,
-        1,
-        encodeImgBeginPayload(
-          totalSize: total,
-          frameCrc32: frameCrc,
-          width: width,
-          height: height,
-        ),
-      ).encode(),
-    );
-    final beginResp = await beginFuture;
-    if (beginResp.opcode == ImgOpcode.result) {
-      throw ImageTransferException(
-        'Device rejected image transfer',
-        ImgStatus.fromCode(beginResp.payload[0]),
+    try {
+      await transport.sendControl(
+        ImgCtrlFrame(
+          ImgOpcode.begin,
+          1,
+          encodeImgBeginPayload(
+            totalSize: total,
+            frameCrc32: frameCrc,
+            width: width,
+            height: height,
+          ),
+        ).encode(),
       );
-    }
-
-    final session = ImgSessionInfo.fromPayload(beginResp.payload);
-    final chunkSize = session.chunkSize;
-    final windowSize = session.windowSize < 1 ? 1 : session.windowSize;
-
-    var offset = 0;
-    var seq = 0;
-    while (offset < total) {
-      if (_aborted) {
-        final abortFuture = _waitResponse(
-            (f) => f.opcode == ImgOpcode.result, ackTimeout);
-        await transport.sendControl(
-            ImgCtrlFrame(ImgOpcode.abort, 1, Uint8List(0)).encode());
-        await abortFuture;
-        throw const ImageTransferException('Image transfer cancelled', ImgStatus.ok);
+      final beginResp = await inbox.nextMatching(
+        (f) => f.opcode == ImgOpcode.info || f.opcode == ImgOpcode.result,
+        ackTimeout,
+      );
+      if (beginResp.opcode == ImgOpcode.result) {
+        final st = beginResp.payload.isEmpty
+            ? ImgStatus.badState
+            : ImgStatus.fromCode(beginResp.payload[0]);
+        throw ImageTransferException('Device rejected image transfer', st);
       }
 
-      var attempt = 0;
-      while (true) {
-        final windowStartOffset = offset;
-        final windowStartSeq = seq;
-        var sentInWindow = 0;
-        var curOffset = windowStartOffset;
-        var curSeq = windowStartSeq;
+      sessionOpen = true;
+      final session = ImgSessionInfo.fromPayload(beginResp.payload);
+      final chunkSize = session.chunkSize;
+      if (chunkSize < 1) {
+        throw ImageTransferException(
+            'Invalid image chunk size: $chunkSize', ImgStatus.badSize);
+      }
+      final windowSize = session.windowSize < 1 ? 1 : session.windowSize;
 
-        final ackFuture = _waitResponse(
-          (f) => f.opcode == ImgOpcode.ack || f.opcode == ImgOpcode.result,
-          ackTimeout,
-        );
+      var offset = 0;
+      var seq = 0;
+      int? lastNackOffset;
+      int? lastNackSeq;
 
-        while (sentInWindow < windowSize && curOffset < total) {
-          final end =
-              (curOffset + chunkSize > total) ? total : curOffset + chunkSize;
-          final chunk = encodedBytes.sublist(curOffset, end);
-          await transport.sendData(ImgDataFrame(curSeq, curOffset, chunk).encode());
-          curOffset = end;
-          curSeq += 1;
-          sentInWindow += 1;
+      while (offset < total) {
+        if (_aborted) {
+          sessionOpen = false;
+          await _bestEffortAbort(inbox);
+          throw const ImageTransferException(
+              'Image transfer cancelled', ImgStatus.ok);
         }
 
-        try {
-          final resp = await ackFuture;
-          if (resp.opcode == ImgOpcode.result) {
-            throw ImageTransferException(
-              'Device aborted image transfer',
-              ImgStatus.fromCode(resp.payload[0]),
-            );
+        var attempt = 0;
+        while (true) {
+          if (_aborted) {
+            sessionOpen = false;
+            await _bestEffortAbort(inbox);
+            throw const ImageTransferException(
+                'Image transfer cancelled', ImgStatus.ok);
           }
-          final ack = ImgAck.fromPayload(resp.payload);
-          if (ack.status == ImgStatus.ok && ack.ackedOffset == curOffset) {
-            offset = ack.ackedOffset;
-            seq = ack.nextSeq;
-            onProgress?.call(offset, total);
-            break;
+
+          final windowStartOffset = offset;
+          final windowStartSeq = seq;
+          final rem = windowSize - (windowStartSeq % windowSize);
+          final maxPackets = rem == 0 ? windowSize : rem;
+          var sentInWindow = 0;
+          var curOffset = windowStartOffset;
+          var curSeq = windowStartSeq;
+          final sentEnds = <int, int>{};
+
+          while (sentInWindow < maxPackets && curOffset < total) {
+            if (_aborted) {
+              sessionOpen = false;
+              await _bestEffortAbort(inbox);
+              throw const ImageTransferException(
+                  'Image transfer cancelled', ImgStatus.ok);
+            }
+            final end = (curOffset + chunkSize > total)
+                ? total
+                : curOffset + chunkSize;
+            final chunk = encodedBytes.sublist(curOffset, end);
+            await transport
+                .sendData(ImgDataFrame(curSeq, curOffset, chunk).encode());
+            curOffset = end;
+            curSeq += 1;
+            sentEnds[curSeq] = curOffset;
+            sentInWindow += 1;
           }
-          attempt += 1;
-          if (attempt > maxRetries) {
-            throw ImageTransferException(
-                'Image transfer failed after $maxRetries retries', ack.status);
+
+          final attemptWatch = Stopwatch()..start();
+          var advanced = false;
+          var retryNow = false;
+          while (!advanced && !retryNow) {
+            final remaining = ackTimeout - attemptWatch.elapsed;
+            if (remaining <= Duration.zero) {
+              attempt += 1;
+              if (attempt > maxRetries) {
+                throw const ImageTransferException(
+                    'Image ACK timeout exceeded');
+              }
+              lastNackOffset = windowStartOffset;
+              lastNackSeq = windowStartSeq;
+              retryNow = true;
+              break;
+            }
+            try {
+              final resp = await inbox.nextMatching(
+                (f) => f.opcode == ImgOpcode.ack || f.opcode == ImgOpcode.result,
+                remaining,
+              );
+              if (resp.opcode == ImgOpcode.result) {
+                sessionOpen = false;
+                final st = resp.payload.isEmpty
+                    ? ImgStatus.badState
+                    : ImgStatus.fromCode(resp.payload[0]);
+                throw ImageTransferException(
+                    'Device aborted image transfer', st);
+              }
+              final ack = ImgAck.fromPayload(resp.payload);
+              if (ack.status == ImgStatus.badState) {
+                sessionOpen = false;
+                throw ImageTransferException(
+                    'Device rejected image data frame', ack.status);
+              }
+              if (ack.ackedOffset < windowStartOffset ||
+                  ack.nextSeq < windowStartSeq) {
+                // Stale ACK from an earlier window.
+                continue;
+              }
+              final validForward = ack.ackedOffset > windowStartOffset &&
+                  ack.ackedOffset <= curOffset &&
+                  ack.nextSeq > windowStartSeq &&
+                  ack.nextSeq <= curSeq &&
+                  sentEnds[ack.nextSeq] == ack.ackedOffset;
+              if (validForward) {
+                offset = ack.ackedOffset;
+                seq = ack.nextSeq;
+                onProgress?.call(offset, total);
+                if (ack.status == ImgStatus.ok) {
+                  lastNackOffset = null;
+                  lastNackSeq = null;
+                } else {
+                  lastNackOffset = offset;
+                  lastNackSeq = seq;
+                }
+                advanced = true;
+                break;
+              }
+              if (ack.status == ImgStatus.ok &&
+                  ack.ackedOffset == windowStartOffset &&
+                  ack.nextSeq == windowStartSeq) {
+                // Duplicate OK ACK from the previous window.
+                continue;
+              }
+              if (ack.ackedOffset == windowStartOffset &&
+                  ack.nextSeq == windowStartSeq) {
+                if (lastNackOffset == windowStartOffset &&
+                    lastNackSeq == windowStartSeq) {
+                  // Ignore delayed duplicate NACK while waiting for this retry.
+                  continue;
+                }
+                attempt += 1;
+                if (attempt > maxRetries) {
+                  throw ImageTransferException(
+                    'Image transfer failed after $maxRetries retries',
+                    ack.status,
+                  );
+                }
+                lastNackOffset = windowStartOffset;
+                lastNackSeq = windowStartSeq;
+                retryNow = true;
+                break;
+              }
+              // Inconsistent or out-of-range ACK payload; ignore until deadline.
+            } on TimeoutException {
+              attempt += 1;
+              if (attempt > maxRetries) {
+                throw const ImageTransferException(
+                    'Image ACK timeout exceeded');
+              }
+              lastNackOffset = windowStartOffset;
+              lastNackSeq = windowStartSeq;
+              retryNow = true;
+              break;
+            }
           }
-          offset = ack.ackedOffset;
-          seq = ack.nextSeq;
-        } on TimeoutException {
-          attempt += 1;
-          if (attempt > maxRetries) {
-            throw const ImageTransferException('Image ACK timeout exceeded');
-          }
+          if (advanced) break;
         }
       }
-    }
 
-    onRefreshing?.call();
-    final commitFuture =
-        _waitResponse((f) => f.opcode == ImgOpcode.result, refreshTimeout);
-    await transport.sendControl(
-        ImgCtrlFrame(ImgOpcode.commit, 2, Uint8List(0)).encode());
-    final commitResp = await commitFuture;
-    final st = ImgStatus.fromCode(commitResp.payload[0]);
-    if (st != ImgStatus.ok) {
-      throw ImageTransferException('Display refresh failed', st);
+      sessionOpen = false;
+      onRefreshing?.call();
+      await transport.sendControl(
+          ImgCtrlFrame(ImgOpcode.commit, 2, Uint8List(0)).encode());
+      final commitResp = await inbox.nextMatching(
+          (f) => f.opcode == ImgOpcode.result, refreshTimeout);
+      final st = commitResp.payload.isEmpty
+          ? ImgStatus.badState
+          : ImgStatus.fromCode(commitResp.payload[0]);
+      if (st != ImgStatus.ok) {
+        throw ImageTransferException('Display refresh failed', st);
+      }
+    } catch (_) {
+      if (sessionOpen) {
+        await _bestEffortAbort(inbox);
+      }
+      rethrow;
+    } finally {
+      _aborted = false;
+      await inbox.dispose();
     }
   }
 }
@@ -169,7 +282,6 @@ class SimulatedImageTransport implements ImageTransport {
   int _totalSize = 0;
   int _expectedCrc = 0;
   int _expectedSeq = 0;
-  int _windowCount = 0;
   bool _active = false;
 
   SimulatedImageTransport({
@@ -206,7 +318,6 @@ class SimulatedImageTransport implements ImageTransport {
         _expectedCrc = crc;
         _buffer.clear();
         _expectedSeq = 0;
-        _windowCount = 0;
         _active = true;
         final info = Uint8List(8);
         final ibd = ByteData.sublistView(info);
@@ -249,12 +360,30 @@ class SimulatedImageTransport implements ImageTransport {
       return;
     }
     final df = ImgDataFrame.decode(frameBytes);
-    if (df.seq != _expectedSeq || df.offset != _buffer.length) {
+    if (df.seq < _expectedSeq) {
       final p = Uint8List(9);
       final bd = ByteData.sublistView(p);
-      p[0] = df.seq != _expectedSeq
-          ? ImgStatus.seqMismatch.code
-          : ImgStatus.offsetMismatch.code;
+      p[0] = ImgStatus.ok.code;
+      bd.setUint32(1, _buffer.length, Endian.little);
+      bd.setUint32(5, _expectedSeq, Endian.little);
+      _emitCtrl(ImgOpcode.ack, (_expectedSeq - 1) & 0xFFFF, p);
+      return;
+    }
+    if (df.seq > _expectedSeq) {
+      final p = Uint8List(9);
+      final bd = ByteData.sublistView(p);
+      p[0] = ImgStatus.seqMismatch.code;
+      bd.setUint32(1, _buffer.length, Endian.little);
+      bd.setUint32(5, _expectedSeq, Endian.little);
+      _emitCtrl(ImgOpcode.ack, _expectedSeq & 0xFFFF, p);
+      return;
+    }
+    if (df.offset != _buffer.length ||
+        df.data.isEmpty ||
+        df.data.length > _totalSize - _buffer.length) {
+      final p = Uint8List(9);
+      final bd = ByteData.sublistView(p);
+      p[0] = ImgStatus.offsetMismatch.code;
       bd.setUint32(1, _buffer.length, Endian.little);
       bd.setUint32(5, _expectedSeq, Endian.little);
       _emitCtrl(ImgOpcode.ack, _expectedSeq & 0xFFFF, p);
@@ -262,9 +391,7 @@ class SimulatedImageTransport implements ImageTransport {
     }
     _buffer.addAll(df.data);
     _expectedSeq += 1;
-    _windowCount += 1;
-    if (_windowCount >= windowSize || _buffer.length == _totalSize) {
-      _windowCount = 0;
+    if ((_expectedSeq % windowSize) == 0 || _buffer.length == _totalSize) {
       final p = Uint8List(9);
       final bd = ByteData.sublistView(p);
       p[0] = ImgStatus.ok.code;

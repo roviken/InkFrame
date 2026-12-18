@@ -304,13 +304,17 @@ void ota_receiver_on_data(const uint8_t *buf, size_t len) {
         return;
     }
 
-    if (df.seq != s_ota.expected_seq) {
+    if (df.seq < s_ota.expected_seq) {
+        send_ack((uint16_t)((s_ota.expected_seq - 1u) & 0xFFFFu), OTA_STATUS_OK);
+        return;
+    }
+    if (df.seq > s_ota.expected_seq) {
         send_ack((uint16_t)(s_ota.expected_seq & 0xFFFFu), OTA_ERR_SEQ_MISMATCH);
         return;
     }
-    if (df.offset != s_ota.received_bytes ||
-        s_ota.received_bytes + df.len > s_ota.total_size) {
-        send_ack((uint16_t)(df.seq & 0xFFFFu), OTA_ERR_OFFSET_MISMATCH);
+    if (df.offset != s_ota.received_bytes || df.len == 0u ||
+        df.len > s_ota.total_size - s_ota.received_bytes) {
+        send_ack((uint16_t)(s_ota.expected_seq & 0xFFFFu), OTA_ERR_OFFSET_MISMATCH);
         return;
     }
 

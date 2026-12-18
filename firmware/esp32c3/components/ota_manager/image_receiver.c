@@ -185,6 +185,8 @@ void image_receiver_on_control(const uint8_t *buf, size_t len) {
             uint32_t actual_crc = ota_crc32(s_frame_buf, s_img.total_size);
             if (actual_crc != s_img.expected_crc) {
                 s_img.state = IMG_STATE_IDLE;
+                s_img.received_bytes = 0;
+                s_img.expected_seq = 0;
                 send_result(seq, IMG_ERR_CRC_MISMATCH);
                 return;
             }
@@ -223,11 +225,16 @@ void image_receiver_on_data(const uint8_t *buf, size_t len) {
 
     uint32_t seq = read_u32_le(&buf[1]);
     uint32_t offset = read_u32_le(&buf[5]);
-    if (seq != s_img.expected_seq) {
+    if (seq < s_img.expected_seq) {
+        send_ack((uint16_t)((s_img.expected_seq - 1u) & 0xFFFFu), IMG_STATUS_OK);
+        return;
+    }
+    if (seq > s_img.expected_seq) {
         send_ack((uint16_t)(s_img.expected_seq & 0xFFFFu), IMG_ERR_SEQ_MISMATCH);
         return;
     }
-    if (offset != s_img.received_bytes || s_img.received_bytes + plen > s_img.total_size) {
+    if (offset != s_img.received_bytes || plen == 0u ||
+        plen > s_img.total_size - s_img.received_bytes) {
         send_ack((uint16_t)(s_img.expected_seq & 0xFFFFu), IMG_ERR_OFFSET_MISMATCH);
         return;
     }
