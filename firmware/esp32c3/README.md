@@ -1,0 +1,41 @@
+# InkFrame Firmware · ESP32-C3
+
+[需求基线](REQUIREMENTS.md) · [硬件核查](HARDWARE.md) · [BLE 协议](../../docs/protocol/README.md) · [OTA 设计](OTA.md)
+
+v1.0.0 是目标版本。本工程处于台架准备阶段，未启用 Wi-Fi。默认入口只读取身份并记录短名称，不操作屏幕引脚，不启动广播。
+
+| 阶段 | 已有代码及验证 | 待验收 |
+|---|---|---|
+| P0 | Display Manager、JD79668 命令适配器、四色条和清屏，模拟总线通过 | C3 Mini 软件 SPI 已接入，待实测刷新与休眠 |
+| P1 | eFuse 原始 6 字节 → SHA-256 前 8 字节 → 大写十六进制，名称取前 8 字符 | 多板重刷、NimBLE、物理配对、绑定与重连 |
+| P2 | 客户端能力协商模拟、固件显示入口 | 真机分包、CRC、状态通知 |
+| P3 | OTA 方案 | 分区、签名、断电与回滚 |
+| P4 | 复位范围见需求第 9 节 | 按键、NVS 清理、电源检测 |
+
+## 复验
+
+ESP-IDF v5.5.3 环境中在本目录执行以下命令，目标由 CMake 固定为 esp32c3。
+
+    idf.py build
+
+主机测试从仓库根目录执行，亦见 CI。
+
+    p=firmware/esp32c3/components/panel_drivers
+    cc -std=c11 -Wall -Wextra -Werror -I"$p/include" tests/jd79668_test.c "$p/jd79668.c" -o jdtest
+    ./jdtest
+
+测试覆盖复位、命令顺序、分辨率、四色条、全白、错误帧长、写入失败、BUSY 超时和休眠。通过条件为退出码 0。模拟测试不能验证电平或波形。
+
+## 实屏测试构建
+
+在本目录使用 ESP-IDF v5.5.3。为避免 CMake 缓存沿用测试模式，三种构建分别指定目录。
+
+    idf.py -B build/bars -DINKFRAME_PANEL_TEST=bars build
+    idf.py -B build/clear -DINKFRAME_PANEL_TEST=clear build
+    idf.py -B build/default -DINKFRAME_PANEL_TEST=disabled build
+
+每种构建的应用镜像均为对应目录下的 inkframe.bin。两个测试版本每次启动均执行一次复位、初始化、刷新和休眠。默认版本不访问屏幕。测试前核对[接线表](HARDWARE.md)、模组型号、实际 Flash 和端口。测试镜像仅用于台架，不发布为 OTA 包。
+
+先测 bars，目视应为从左到右黑、白、黄、红四条等宽竖条。再测 clear，应整屏白色。重新启动 bars 验证唤醒。记录刷新时长、残影及日志。BUSY 持续低电平将超时退出，检查供电、接线和极性。仅在实测验收后启用日常打印。
+
+本次验证结果：ESP-IDF v5.5.3 编译通过，生成 build/inkframe.bin。未烧录。默认构建参数中的 2 MB 未经实测，不能作为分区依据。

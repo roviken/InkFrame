@@ -12,7 +12,11 @@ const templates = ['林间小屋', '数字时钟', '每日一句', '天气卡片
 const fits = ['保持比例 · 留白', '铺满画布 · 裁切', '拉伸填满'];
 const algorithms = ['Floyd–Steinberg', 'Atkinson', 'Bayer 4×4', '无抖动'];
 
-const canvasCenter = Offset(200, 150);
+extension CanvasSize on DisplayProfile {
+  Size get canvas => Size(width.toDouble(), height.toDouble());
+}
+
+final canvasCenter = DisplayProfile.c4.canvas.center(Offset.zero);
 const fontNames = ['微软雅黑', '宋体', '黑体', 'Arial', '等宽'];
 const fontFamilies = [
   'Microsoft YaHei',
@@ -31,12 +35,19 @@ class Lettering {
   bool get isText => kind == ElementKind.text;
   bool get isQr => kind == ElementKind.qr;
   bool get movable => visible && !locked;
+  Size canvas = DisplayProfile.c4.canvas;
+  double get shapeRatio => kind == ElementKind.frame
+      ? canvas.aspectRatio
+      : kind == ElementKind.circle
+          ? 1
+          : 4 / 3;
   String text;
   Offset center;
   double size;
   int color;
   Lettering(this.text,
-      {this.center = canvasCenter, this.size = 32, this.color = 0xffde3832});
+      {Offset? center, this.size = 32, this.color = 0xffde3832})
+      : center = center ?? canvasCenter;
   Lettering.fromJson(Map data)
       : text = data['text'],
         center = Offset(data['x'], data['y']),
@@ -75,7 +86,7 @@ class Lettering {
       textAlign: [TextAlign.left, TextAlign.center, TextAlign.right][alignment],
       textWidthBasis: TextWidthBasis.longestLine,
       textDirection: TextDirection.ltr)
-    ..layout(maxWidth: 384);
+    ..layout(maxWidth: math.max(1, canvas.width - 16));
   Rect bounds(Size extent) => Rect.fromCenter(
       center: center, width: extent.width, height: extent.height);
   Rect get rect {
@@ -86,8 +97,7 @@ class Lettering {
                 (center.dy - side / 2).roundToDouble()) &
             Size.square(side);
       }
-      return bounds(
-          Size(kind == ElementKind.circle ? size : size * 4 / 3, size));
+      return bounds(Size(size * shapeRatio, size));
     }
     final p = layout();
     final r = bounds(p.size);
@@ -96,15 +106,21 @@ class Lettering {
   }
 
   void constrain() {
-    size = size.clamp(
-        isQr ? (qr.moduleCount + 8).toDouble() : 8.0, isText ? 144.0 : 296.0);
+    final minimum = isQr ? (qr.moduleCount + 8).toDouble() : 8.0;
+    final limit = isText
+        ? canvas.height * .48
+        : math.min(canvas.height - 4, (canvas.width - 4) / shapeRatio);
+    if (minimum > limit) throw StateError('Element exceeds panel area');
+    size = size.clamp(minimum, limit);
     var r = rect;
-    while (r.height > 292 && size > 8) {
+    while (r.height > canvas.height - 8 && size > 8) {
       size = math.max(8, size - 2);
       r = rect;
     }
-    center = Offset(center.dx.clamp(r.width / 2, 400 - r.width / 2),
-        center.dy.clamp(r.height / 2, 300 - r.height / 2));
+    if (r.height > canvas.height || r.width > canvas.width)
+      throw StateError("Layer does not fit");
+    center = Offset(center.dx.clamp(r.width / 2, canvas.width - r.width / 2),
+        center.dy.clamp(r.height / 2, canvas.height - r.height / 2));
   }
 
   QrImage? _matrix;
@@ -118,7 +134,9 @@ class Lettering {
     return _matrix!;
   }
 
-  int get qrScale => (size / (qr.moduleCount + 8)).floor().clamp(1, 300);
+  int get qrScale => (size / (qr.moduleCount + 8))
+      .floor()
+      .clamp(1, canvas.shortestSide.toInt());
   bool contains(Offset point, double tolerance) {
     final r = rect;
     if (!r.inflate(tolerance).contains(point)) return false;
@@ -173,23 +191,48 @@ class Artwork {
   bool flipX = false, flipY = false;
   double angle = 0;
   final calibration = <String, List<int>>{};
-  List<int> get palette => calibration[profile.name] ?? profile.palette;
+  List<int> get palette => calibration[profile.id] ?? profile.palette;
   String name = 'Demo Landscape';
   final texts = <Lettering>[];
   double zoom = 1;
   Offset pan = Offset.zero;
 
+  Size get canvas => profile.canvas;
+  Offset get center => canvas.center(Offset.zero);
+  void switchPanel(DisplayProfile next) {
+    final old = canvas;
+    final target = next.canvas;
+    final sx = target.width / old.width, sy = target.height / old.height;
+    final adjusted = <Lettering>[];
+    for (final item in texts) {
+      final copy = Lettering.fromJson(item.toJson())
+        ..canvas = target
+        ..center = Offset(item.center.dx / old.width * target.width,
+            item.center.dy / old.height * target.height)
+        ..size = item.size * math.min(sx, sy);
+      copy.constrain();
+      adjusted.add(copy);
+    }
+    texts
+      ..clear()
+      ..addAll(adjusted);
+    profile = next;
+    if (!next.colors.methods.contains(method))
+      method = next.colors.methods.first;
+    if (target != old) resetFrame(fit);
+  }
+
   Size baseSize(Size image) {
     final oriented = rotation.isEven ? image : Size(image.height, image.width);
-    if (fit == 2) return const Size(400, 300);
+    if (fit == 2) return canvas;
     final radians = angle * math.pi / 180;
     final cos = math.cos(radians).abs(), sin = math.sin(radians).abs();
     if (fit == 1)
       return oriented *
-          math.max((400 * cos + 300 * sin) / oriented.width,
-              (300 * cos + 400 * sin) / oriented.height);
-    final sx = 400 / (oriented.width * cos + oriented.height * sin),
-        sy = 300 / (oriented.height * cos + oriented.width * sin);
+          math.max((canvas.width * cos + canvas.height * sin) / oriented.width,
+              (canvas.height * cos + canvas.width * sin) / oriented.height);
+    final sx = canvas.width / (oriented.width * cos + oriented.height * sin),
+        sy = canvas.height / (oriented.height * cos + oriented.width * sin);
     return oriented * (fit == 0 ? math.min(sx, sy) : math.max(sx, sy));
   }
 
@@ -199,8 +242,10 @@ class Artwork {
     final c = math.cos(radians).abs(), s = math.sin(radians).abs();
     // Clamp along the rotated image axes so the four canvas corners stay covered.
     if (fit == 1 && zoom >= 1) {
-      final limitX = math.max(0.0, (size.width - 400 * c - 300 * s) / 2);
-      final limitY = math.max(0.0, (size.height - 300 * c - 400 * s) / 2);
+      final limitX = math.max(
+          0.0, (size.width - canvas.width * c - canvas.height * s) / 2);
+      final limitY = math.max(
+          0.0, (size.height - canvas.height * c - canvas.width * s) / 2);
       final u = Offset(math.cos(radians) * (flipX ? -1 : 1),
           math.sin(radians) * (flipY ? -1 : 1));
       final v = Offset(-u.dy, u.dx);
@@ -209,15 +254,15 @@ class Artwork {
       pan = u * projection(u, limitX) + v * projection(v, limitY);
       return;
     }
-    final x = (size.width * c + size.height * s - 400).abs() / 2,
-        y = (size.height * c + size.width * s - 300).abs() / 2;
+    final x = (size.width * c + size.height * s - canvas.width).abs() / 2,
+        y = (size.height * c + size.width * s - canvas.height).abs() / 2;
     pan = Offset(target.dx.clamp(-x, x), target.dy.clamp(-y, y));
   }
 
   void scaleAt(Size image, double factor, Offset cursor) {
     final old = zoom;
     zoom = factor.clamp(.25, 16.0);
-    final anchor = cursor - canvasCenter;
+    final anchor = cursor - center;
     move(image, anchor + (pan - anchor) * (zoom / old));
   }
 
@@ -237,16 +282,19 @@ class Artwork {
   Artwork();
   Artwork.fromJson(Map<String, dynamic> data, this.bytes) {
     name = data['name'];
+    profile = DisplayProfile.resolve(data['profile_id'] ?? data['profile']);
     flipX = data['flipX'] ?? false;
     flipY = data['flipY'] ?? false;
     angle = (data['angle'] as num?)?.toDouble() ?? 0;
     for (final entry in (data['calibration'] as Map? ?? {}).entries) {
-      calibration[entry.key] = List<int>.from(entry.value);
+      final key = DisplayProfile.resolve(entry.key);
+      final values = List<int>.from(entry.value);
+      if (values.length == key.palette.length) calibration[key.id] = values;
     }
     zoom = (data['zoom'] as num?)?.toDouble() ?? 1;
     pan = Offset(data['dx'] ?? 0.0, data['dy'] ?? 0.0);
     for (final item in data['texts'] ?? []) {
-      texts.add(Lettering.fromJson(item));
+      texts.add(Lettering.fromJson(item)..canvas = canvas);
     }
     final legacy = data['caption'] as String?;
     if (legacy != null && legacy.isNotEmpty && texts.isEmpty) {
@@ -257,8 +305,10 @@ class Artwork {
       texts.add(layer);
     }
     template = data['template'];
-    profile = DisplayProfile.values.byName(data['profile']);
+
     method = Dither.values.byName(data['method']);
+    if (!profile.colors.methods.contains(method))
+      method = profile.colors.methods.first;
     rotation = data['rotation'];
     fit = data['fit'];
     levels = List<double>.from(data['levels']);
@@ -279,7 +329,8 @@ class Artwork {
         'dx': pan.dx,
         'dy': pan.dy,
         'template': template,
-        'profile': profile.name,
+        'profile_id': profile.id,
+        'profile': profile.colors.id.toLowerCase(),
         'method': method.name,
         'rotation': rotation,
         'fit': fit,
@@ -383,7 +434,7 @@ ui.Image compose(Artwork art, ui.Image image) {
   final c = Canvas(rec)
     ..drawColor(Colors.white, BlendMode.src)
     ..save()
-    ..translate(200 + art.pan.dx, 150 + art.pan.dy)
+    ..translate(art.center.dx + art.pan.dx, art.center.dy + art.pan.dy)
     ..scale(art.flipX ? -1 : 1, art.flipY ? -1 : 1)
     ..rotate(art.rotation * math.pi / 2 + art.angle * math.pi / 180);
   final original = Size(image.width.toDouble(), image.height.toDouble());
@@ -401,7 +452,7 @@ ui.Image compose(Artwork art, ui.Image image) {
     layer.draw(c);
   }
   final pic = rec.endRecording();
-  final result = pic.toImageSync(400, 300);
+  final result = pic.toImageSync(art.profile.width, art.profile.height);
   pic.dispose();
   return result;
 }
@@ -411,15 +462,17 @@ typedef Request = (Uint8List, DisplayProfile, Dither, List<double>);
 // Respect opaque elements painted above the code by checking the source pixels.
 void preserveCodes(Artwork art, Uint8List source, Uint8List result) {
   for (final layer in art.texts.where((e) => e.visible && e.isQr)) {
-    final region = layer.rect.intersect(const Rect.fromLTWH(0, 0, 400, 300));
+    final region = layer.rect.intersect(Offset.zero & art.canvas);
     for (int y = region.top.toInt(); y < region.bottom; y++) {
       for (int x = region.left.toInt(); x < region.right; x++) {
-        final i = 4 * (y * 400 + x);
+        final i = 4 * (y * art.profile.width + x);
         final value = source[i];
         if ((value == 0 || value == 255) &&
             source[i + 1] == value &&
             source[i + 2] == value) {
-          final color = art.profile.palette[value == 0 ? 0 : 1];
+          final color = art.profile.colors.ink(value == 0
+              ? art.profile.colors.darkInk
+              : art.profile.colors.lightInk);
           result[i] = color >> 16;
           result[i + 1] = color >> 8;
           result[i + 2] = color;
@@ -432,9 +485,9 @@ void preserveCodes(Artwork art, Uint8List source, Uint8List result) {
 Uint8List processImage(Request r) => convertFrame(r.$1, r.$2, r.$3,
     brightness: r.$4[0], contrast: r.$4[1], saturation: r.$4[2]);
 
-Future<ui.Image> toImage(Uint8List bytes) {
+Future<ui.Image> toImage(Uint8List bytes, DisplayProfile profile) {
   final result = Completer<ui.Image>();
-  ui.decodeImageFromPixels(
-      bytes, 400, 300, ui.PixelFormat.rgba8888, result.complete);
+  ui.decodeImageFromPixels(bytes, profile.width, profile.height,
+      ui.PixelFormat.rgba8888, result.complete);
   return result.future;
 }

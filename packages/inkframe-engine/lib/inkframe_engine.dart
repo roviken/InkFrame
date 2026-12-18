@@ -1,29 +1,21 @@
 import 'dart:typed_data';
+import 'package:display_profiles/display_profiles.dart';
+export 'package:display_profiles/display_profiles.dart';
+export 'encoding.dart';
 
-enum Dither { floyd, atkinson, bayer, none }
-
-/// ARGB preview values. Their order is independent of the panel encoding.
-enum DisplayProfile {
-  c3('Display C3', [0xff171717, 0xfffaf7e8, 0xffde3832]),
-  c4('Display C4', [0xff171717, 0xfffaf7e8, 0xffde3832, 0xfff2c72b]);
-
-  const DisplayProfile(this.label, this.palette);
-  final String label;
-  final List<int> palette;
-  int get width => 400;
-  int get height => 300;
-
+extension ColorMapping on ColorProfile {
   int nearestColor(int rgb) => _match((rgb >> 16 & 255).toDouble(),
       (rgb >> 8 & 255).toDouble(), (rgb & 255).toDouble());
 
   int _match(double r, double g, double b) {
+    final wr = weights[0], wg = weights[1], wb = weights[2];
     var best = palette.first;
     var distance = double.infinity;
     for (final color in palette) {
       final dr = r - (color >> 16 & 255);
       final dg = g - (color >> 8 & 255);
       final db = b - (color & 255);
-      final d = .3 * dr * dr + .59 * dg * dg + .11 * db * db;
+      final d = wr * dr * dr + wg * dg * dg + wb * db * db;
       if (d < distance) {
         best = color;
         distance = d;
@@ -31,6 +23,10 @@ enum DisplayProfile {
     }
     return best;
   }
+}
+
+extension PanelColorMapping on DisplayProfile {
+  int nearestColor(int rgb) => colors.nearestColor(rgb);
 }
 
 const _floyd = [
@@ -52,6 +48,8 @@ const _bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /// Input must be composited onto an opaque background.
 Uint8List convertFrame(Uint8List rgba, DisplayProfile profile, Dither method,
     {double brightness = 0, double contrast = 0, double saturation = 0}) {
+  if (!profile.colors.methods.contains(method))
+    throw ArgumentError('Unsupported dither');
   final w = profile.width, h = profile.height;
   if (rgba.length != w * h * 4) throw ArgumentError('Expected $w × $h RGBA');
   final work = Float32List(rgba.length);
@@ -74,8 +72,8 @@ Uint8List convertFrame(Uint8List rgba, DisplayProfile profile, Dither method,
       final i = (w * y + x) * 4;
       final offset =
           method == Dither.bayer ? (_bayer[y % 4 * 4 + x % 4] - 7.5) * 5 : 0.0;
-      final color = profile._match(
-          work[i] + offset, work[i + 1] + offset, work[i + 2] + offset);
+      final color = profile.colors
+          ._match(work[i] + offset, work[i + 1] + offset, work[i + 2] + offset);
       output[i] = color >> 16;
       output[i + 1] = color >> 8;
       output[i + 2] = color;

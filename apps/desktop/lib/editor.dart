@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const models = ['InkFrame Display C3 · 三色', 'InkFrame Display C4 · 四色'];
+final models = DisplayProfile.values.map((p) => p.description).toList();
 
 extension Editor on _StudioState {
   Widget editor() => LayoutBuilder(builder: (context, box) {
@@ -20,14 +20,29 @@ extension Editor on _StudioState {
                           gap,
                           SizedBox(
                               width: 204,
-                              child: picker(models, art.profile.index, (i) {
-                                art.profile = DisplayProfile.values[i];
+                              child: picker(models,
+                                  DisplayProfile.values.indexOf(art.profile),
+                                  (i) {
+                                if (editing) finishTyping();
+                                try {
+                                  art.switchPanel(DisplayProfile.values[i]);
+                                } on StateError {
+                                  toast('图层超出目标画布范围');
+                                  return;
+                                }
+                                selected = doubleTarget = null;
                                 render();
                               }))
                         ]),
                         padding: 5),
-                    panel(label('分辨率   400 × 300', size: 12), padding: 14),
-                    panel(label('尺寸   4.2 inch', size: 12), padding: 14),
+                    panel(
+                        label('分辨率   ${art.profile.display.resolution}',
+                            size: 12),
+                        padding: 14),
+                    panel(
+                        label('尺寸   ${art.profile.display.inches} inch',
+                            size: 12),
+                        padding: 14),
                     label('  ●  本地预览引擎', size: 12, color: green)
                   ]),
               gap,
@@ -60,7 +75,7 @@ extension Editor on _StudioState {
             child: Center(
                 heightFactor: 1,
                 child: AspectRatio(
-                    aspectRatio: 4 / 3,
+                    aspectRatio: art.canvas.aspectRatio,
                     child: source
                         ? MediaQuery(
                             data: MediaQuery.of(context).copyWith(
@@ -113,19 +128,23 @@ extension Editor on _StudioState {
                   ]);
           }),
           gap,
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            for (int i = 0; i < art.palette.length; i++) ...[
-              Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                      color: Color(art.palette[i]),
-                      borderRadius: BorderRadius.circular(3),
-                      border: Border.all(color: line))),
-              label('  ${"黑白红黄"[i]}', size: 11, color: muted),
-              gap
-            ]
-          ]),
+          Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (int i = 0; i < art.palette.length; i++) ...[
+                  Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                          color: Color(art.palette[i]),
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: line))),
+                  label('  ${art.profile.colors.inks[i].label}',
+                      size: 11, color: muted),
+                  gap
+                ]
+              ]),
           gap,
           const Divider(color: line),
           Align(
@@ -154,7 +173,8 @@ extension Editor on _StudioState {
                     insertMenu(),
                     button('导出 PNG', ready ? () => save(export: true) : null,
                         icon: Icons.download_outlined, flat: true),
-                    label('  400 × 300 px', size: 11, color: muted)
+                    label('  ${art.profile.display.resolution} px',
+                        size: 11, color: muted)
                   ])),
           framingTools(),
           transformTools()
@@ -183,7 +203,7 @@ extension Editor on _StudioState {
           gap,
           Expanded(
               child: label(
-                  '400 × 300 px  ·  ${art.profile.name.toUpperCase()}  ·  4.2 inch',
+                  '${art.profile.display.resolution} px  ·  ${art.profile.colors.id}  ·  ${art.profile.display.inches} inch',
                   color: muted,
                   size: 12)),
           button('', importImage, icon: Icons.add)
@@ -210,8 +230,12 @@ extension Editor on _StudioState {
           gap,
           label('抖动算法', size: 12, color: muted),
           const SizedBox(height: 5),
-          picker(algorithms, art.method.index, (v) {
-            art.method = Dither.values[v];
+          picker(
+              art.profile.colors.methods
+                  .map((m) => algorithms[m.index])
+                  .toList(),
+              art.profile.colors.methods.indexOf(art.method), (v) {
+            art.method = art.profile.colors.methods[v];
             render();
           }),
           gap,
@@ -224,7 +248,7 @@ extension Editor on _StudioState {
           gap,
           button('重置调整', () {
             art.levels = [0, 0, 0];
-            art.method = Dither.floyd;
+            art.method = art.profile.colors.methods.first;
             art.resetFrame(0);
             render();
           })
@@ -232,8 +256,8 @@ extension Editor on _StudioState {
         gap,
         panel(Column(children: [
           heading(
-              art.calibration.containsKey(art.profile.name) ? '自定义预览' : '颜色预览',
-              '${art.profile.name.toUpperCase()} · ${art.palette.length} 色'),
+              art.calibration.containsKey(art.profile.id) ? '自定义预览' : '颜色预览',
+              '${art.profile.colors.id} · ${art.palette.length} 色'),
           gap,
           Row(children: [
             for (int i = 0; i < art.palette.length; i++)
@@ -246,7 +270,7 @@ extension Editor on _StudioState {
                         color: Color(art.palette[i]),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: line))),
-                label('黑白红黄'[i], size: 11, color: muted)
+                label(art.profile.colors.inks[i].label, size: 11, color: muted)
               ]))
           ]),
           button('校准预览色', calibrate, flat: true, icon: Icons.tune)
@@ -265,7 +289,8 @@ extension Editor on _StudioState {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                   label('ESP32-C3', bold: true),
-                  label('JD79668 · BLE', size: 11, color: muted)
+                  label(device?.panel.label ?? 'BLE · 演示',
+                      size: 11, color: muted)
                 ])),
             button(connected ? '断开连接' : '连接设备', connect)
           ]),

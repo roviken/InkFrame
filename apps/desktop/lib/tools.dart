@@ -121,7 +121,11 @@ extension CreativeTools on _StudioState {
   Future<void> insert(String choice) async {
     if (editing) finishTyping();
     final date = DateTime.now().toIso8601String().substring(0, 10);
-    final item = Lettering(choice, size: 84, color: 0xff171717);
+    final item = Lettering(choice,
+        center: art.center,
+        size: 84,
+        color: art.profile.colors.ink(art.profile.colors.darkInk))
+      ..canvas = art.canvas;
     switch (choice) {
       case '日期':
         item
@@ -141,7 +145,7 @@ extension CreativeTools on _StudioState {
       case '边框':
         item
           ..kind = ElementKind.frame
-          ..size = 288;
+          ..size = art.canvas.height * .96;
     }
     try {
       item.constrain();
@@ -268,6 +272,7 @@ extension CreativeTools on _StudioState {
         if (i > 0) art.texts.insert(i - 1, art.texts.removeAt(i));
       case '复制':
         item = Lettering.fromJson(item.toJson())
+          ..canvas = art.canvas
           ..locked = false
           ..visible = true;
         item.center += const Offset(12, 12);
@@ -364,7 +369,8 @@ extension CreativeTools on _StudioState {
                         TextFormField(
                             initialValue: values[i],
                             decoration: InputDecoration(
-                                labelText: '黑白红黄'[i], prefixText: '#'),
+                                labelText: art.profile.colors.inks[i].label,
+                                prefixText: '#'),
                             validator: (v) =>
                                 RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(v ?? '')
                                     ? null
@@ -385,9 +391,9 @@ extension CreativeTools on _StudioState {
                 ]));
     if (!mounted || result == null) return;
     if (result.isEmpty) {
-      art.calibration.remove(art.profile.name);
+      art.calibration.remove(art.profile.id);
     } else {
-      art.calibration[art.profile.name] = result;
+      art.calibration[art.profile.id] = result;
     }
     render();
   }

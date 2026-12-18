@@ -23,8 +23,20 @@ jobs:
       - run: dart bootstrap.dart
       - run: flutter pub get
       - run: flutter analyze
+      - run: dart analyze ../../packages --packages=.dart_tool/package_config.json
       - run: flutter test
       - run: flutter build ${{ matrix.target }} --debug
+  panel-manager:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check driver binding and refresh guards
+        run: |
+          components=firmware/esp32c3/components
+          cc -std=c11 -Wall -Wextra -Werror -I"$components/display_manager/include" -I"$components/panel_drivers/include" tests/display_manager_test.c "$components/display_manager/display_manager.c" -o "$RUNNER_TEMP/panel_test"
+          "$RUNNER_TEMP/panel_test"
+          cc -std=c11 -Wall -Wextra -Werror -I"$components/panel_drivers/include" tests/jd79668_test.c "$components/panel_drivers/jd79668.c" -o "$RUNNER_TEMP/jdtest"
+          "$RUNNER_TEMP/jdtest"
   firmware:
     runs-on: ubuntu-latest
     steps:

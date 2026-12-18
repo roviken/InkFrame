@@ -1,1 +1,10 @@
-idf_component_register(SRCS "main.c" PRIV_REQUIRES log)
+idf_component_register(SRCS "main.c" "identity.c" "c3_mini.c"
+    PRIV_REQUIRES log display_manager esp_hw_support mbedtls esp_driver_gpio esp_timer esp_rom)
+set(INKFRAME_PANEL_TEST "disabled" CACHE STRING "C3 Mini V1.0 fixture: disabled, bars, clear")
+if(INKFRAME_PANEL_TEST STREQUAL "bars")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_TEST_CLEAR=0)
+elseif(INKFRAME_PANEL_TEST STREQUAL "clear")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_TEST_CLEAR=1)
+elseif(NOT INKFRAME_PANEL_TEST STREQUAL "disabled")
+    message(FATAL_ERROR "Unknown INKFRAME_PANEL_TEST mode")
+endif()

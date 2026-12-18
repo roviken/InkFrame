@@ -1,14 +1,16 @@
 # InkFrame
 A cross-platform e-paper creative studio for image editing, multi-color conversion, BLE printing, and ESP32 firmware management.
 
-InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。设备发现、连接、打印和 OTA 均为模拟。
+**English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
+
+InkFrame Studio is a local Flutter desktop editor supporting PNG, JPG, and WebP import, rotation, text overlays, color adjustments, three fit modes, and 400 × 300 PNG export. C3 and C4 share a Dart image engine with Floyd–Steinberg, Atkinson, Bayer 4×4, and no-dithering modes. Device discovery, connection, printing, and OTA are simulated.
 
 ![InkFrame Studio](docs/studio.png)
 
-## 项目资料
+## Documentation & Resources
 
-- [文档目录](docs/README.md) · [使用与开发指南](docs/guide.md)
-- [品牌规范与 Logo](docs/logo/README.md) · [品牌资源包](docs/InkFrame-Brand.zip)
-- [架构说明](docs/architecture.md) · [贡献指南](docs/CONTRIBUTING.md) · [更新日志](docs/CHANGELOG.md)
+- [Documentation Index](docs/README.md) · [User & Developer Guide](docs/guide.md)
+- [Brand Guidelines & Logo](docs/logo/README.md) · [Brand Assets Pack](docs/InkFrame-Brand.zip)
+- [Architecture](docs/architecture.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md)
 
-本项目采用 [MIT 许可证](LICENSE)。
+This project is licensed under the [MIT License](LICENSE).

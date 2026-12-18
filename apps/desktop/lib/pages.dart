@@ -4,10 +4,26 @@ extension Pages on _StudioState {
   bool get busy =>
       printProgress > 0 && printProgress < 1 ||
       otaProgress > 0 && otaProgress < 1;
-  void connect() {
+  Future<void> connect() async {
+    if (connecting) return;
     if (busy) {
       toast('请等待模拟任务结束');
       return;
+    }
+    if (!connected) {
+      connecting = true;
+      try {
+        final info = await negotiate(DemoTransport(demoPanel));
+        if (!mounted) return;
+        device = info;
+      } catch (_) {
+        toast('设备能力不兼容');
+        return;
+      } finally {
+        connecting = false;
+      }
+    } else {
+      device = null;
     }
     update(() {
       connected = !connected;
@@ -20,6 +36,10 @@ extension Pages on _StudioState {
   Future<void> simulate(bool ota) async {
     if (!connected) {
       toast('请先连接演示设备');
+      return;
+    }
+    if (!ota && device?.panel != art.profile) {
+      toast('作品与演示设备的面板不匹配，请在设备连接页核对屏幕型号');
       return;
     }
     if (busy) return;
@@ -78,8 +98,7 @@ extension Pages on _StudioState {
             Row(children: [
               const Icon(Icons.developer_board, color: blue),
               gap,
-              Expanded(
-                  child: label('InkFrame_C3A7   ·   ESP32-C3   ·   JD79668')),
+              Expanded(child: label('InkFrame_C3A7   ·   ESP32-C3   ·   演示')),
               button(connected ? '断开连接' : '连接', connect)
             ])
           else
@@ -87,11 +106,18 @@ extension Pages on _StudioState {
         ])),
         gap,
         panel(Column(children: [
+          if (!connected) ...[
+            heading('演示设备面板', '独立于作品'),
+            gap,
+            picker(models, DisplayProfile.values.indexOf(demoPanel),
+                (i) => update(() => demoPanel = DisplayProfile.values[i])),
+            gap
+          ],
           heading('设备状态', connected ? '已连接' : '未连接'),
           gap,
           heading('固件版本', 'v1.0.0 · 演示'),
           gap,
-          heading('屏幕类型', models[art.profile.index]),
+          heading('屏幕类型', device?.panel.description ?? '等待连接'),
           gap,
           heading('电池状态', '待设备上报'),
           gap,
@@ -167,7 +193,7 @@ extension Pages on _StudioState {
     draftTimer?.cancel();
     try {
       await library!.store('settings',
-          {'profile': defaultProfile.name, 'auto': autoSave, 'notify': notify});
+          {'profile': defaultProfile.id, 'auto': autoSave, 'notify': notify});
       if (autoSave) await saveDraft();
     } catch (_) {
       toast('设置写入失败');
@@ -201,7 +227,7 @@ extension Pages on _StudioState {
             width: 260,
             child: picker(
                 models,
-                defaultProfile.index,
+                DisplayProfile.values.indexOf(defaultProfile),
                 (i) => preference(
                     () => defaultProfile = DisplayProfile.values[i]))),
         gap,

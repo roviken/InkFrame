@@ -6,8 +6,12 @@ extension CanvasEditor on _StudioState {
 
   void addText() {
     if (editing) finishTyping();
-    final layer =
-        Lettering('', center: Offset(200, 110 + art.texts.length % 4 * 34.0));
+    final layer = Lettering('',
+        center: Offset(art.center.dx,
+            art.canvas.height * (.36 + art.texts.length % 4 * .11)),
+        color: art.profile.palette.last)
+      ..canvas = art.canvas
+      ..constrain();
     art.texts.add(layer);
     selected = layer;
     editing = true;
@@ -28,19 +32,19 @@ extension CanvasEditor on _StudioState {
     }
   }
 
-  void zoomPhoto(double value, [Offset point = canvasCenter]) {
-    art.scaleAt(sourceSize, value, point);
+  void zoomPhoto(double value, [Offset? point]) {
+    art.scaleAt(sourceSize, value, point ?? art.center);
     render(group: 'zoom');
   }
 
   void resizeText(Lettering layer, double value) {
-    layer.size = value.clamp(8.0, layer.isText ? 144.0 : 296.0);
+    layer.size = value;
     layer.constrain();
     render(group: 'size');
   }
 
   Widget editableImage() => LayoutBuilder(builder: (ctx, box) {
-        final scale = box.maxWidth / 400;
+        final scale = box.maxWidth / art.canvas.width;
         final layer = selected;
         final rect = layer?.rect;
         final outline = rect == null
@@ -121,11 +125,15 @@ extension CanvasEditor on _StudioState {
                           }
                           dragPoint += e.delta / scale;
                           item.center = Offset(
-                              snap && (dragPoint.dx - 200).abs() < 5 / scale
-                                  ? 200
+                              snap &&
+                                      (dragPoint.dx - art.center.dx).abs() <
+                                          5 / scale
+                                  ? art.center.dx
                                   : dragPoint.dx,
-                              snap && (dragPoint.dy - 150).abs() < 5 / scale
-                                  ? 150
+                              snap &&
+                                      (dragPoint.dy - art.center.dy).abs() <
+                                          5 / scale
+                                  ? art.center.dy
                                   : dragPoint.dy);
                           item.constrain();
                         }
@@ -135,18 +143,18 @@ extension CanvasEditor on _StudioState {
                           image: input,
                           fit: BoxFit.fill,
                           filterQuality: FilterQuality.none)))),
-          if (draggingLayer && snap && layer?.center.dx == 200)
+          if (draggingLayer && snap && layer?.center.dx == art.center.dx)
             Positioned(
                 top: 0,
                 bottom: 0,
-                left: 200 * scale,
+                left: art.center.dx * scale,
                 width: 1,
                 child: const IgnorePointer(child: ColoredBox(color: blue))),
-          if (draggingLayer && snap && layer?.center.dy == 150)
+          if (draggingLayer && snap && layer?.center.dy == art.center.dy)
             Positioned(
                 left: 0,
                 right: 0,
-                top: 150 * scale,
+                top: art.center.dy * scale,
                 height: 1,
                 child: const IgnorePointer(child: ColoredBox(color: blue))),
           if (outline != null && layer != null && handle != null) ...[
@@ -186,8 +194,8 @@ extension CanvasEditor on _StudioState {
               Positioned(
                   left: 5,
                   right: 5,
-                  top: layer.center.dy > 150 ? 5 : null,
-                  bottom: layer.center.dy <= 150 ? 5 : null,
+                  top: layer.center.dy > art.center.dy ? 5 : null,
+                  bottom: layer.center.dy <= art.center.dy ? 5 : null,
                   child: Material(
                       elevation: 3,
                       borderRadius: BorderRadius.circular(8),

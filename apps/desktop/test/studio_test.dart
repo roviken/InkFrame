@@ -141,7 +141,7 @@ void main() {
         final input = compose(a, full);
         final pixels = (await input.toByteData())!.buffer.asUint8List();
         final result = await toImage(
-            processImage((pixels, a.profile, a.method, a.levels)));
+            processImage((pixels, a.profile, a.method, a.levels)), a.profile);
         final png = await result.toByteData(format: ui.ImageByteFormat.png);
         final decoded = await decodeSource(Artwork()
           ..template = null

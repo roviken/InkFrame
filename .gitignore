@@ -13,3 +13,4 @@ firmware/esp32c3/sdkconfig*
 firmware/esp32c3/managed_components/
 /.local/
 /tools/brand/node_modules/
+/firmware/esp32c3/reference/*.zip

@@ -18,6 +18,8 @@
 
 - [使用与开发指南](guide.md)
 - [客户端截图](studio.png)
-- [架构说明](architecture.md)
+- [架构决策 v1.0](architecture.md)
+- [面板兼容性](display-compatibility/README.md)
+- [设备能力协议](protocol/README.md)
 - [贡献指南](CONTRIBUTING.md)
 - [更新日志](CHANGELOG.md)

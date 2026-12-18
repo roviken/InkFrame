@@ -1,3 +1,4 @@
+import 'package:ble_protocol/ble_protocol.dart';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'dart:async';
@@ -85,6 +86,9 @@ class _StudioState extends State<Studio> {
       found = false,
       autoSave = true,
       notify = true;
+  DeviceCapabilities? device;
+  DisplayProfile demoPanel = DisplayProfile.c4;
+  bool connecting = false;
   DisplayProfile defaultProfile = DisplayProfile.c4;
   String firmware = '';
   double printProgress = 0, otaProgress = 0;
@@ -168,7 +172,7 @@ class _StudioState extends State<Studio> {
         final settings = await db.read('settings');
         autoSave = settings['auto'];
         notify = settings['notify'];
-        defaultProfile = DisplayProfile.values.byName(settings['profile']);
+        defaultProfile = DisplayProfile.resolve(settings['profile']);
       }
       history = await db.list();
       if (await db.file('catalog').exists()) {
@@ -251,11 +255,12 @@ class _StudioState extends State<Studio> {
         ));
         if (!mounted || id != revision) return;
         preserveCodes(art, pixels.buffer.asUint8List(), rgba);
-        final preview = art.calibration.containsKey(art.profile.name)
+        final preview = art.calibration.containsKey(art.profile.id)
             ? await toImage(
-                simulatePalette(rgba, art.profile.palette, art.palette))
+                simulatePalette(rgba, art.profile.palette, art.palette),
+                art.profile)
             : null;
-        final result = await toImage(rgba);
+        final result = await toImage(rgba, art.profile);
         if (!mounted || id != revision) {
           preview?.dispose();
           result.dispose();
@@ -304,7 +309,7 @@ class _StudioState extends State<Studio> {
             ]);
         if (target == null) return;
         await File(target.path).writeAsBytes(bytes);
-        toast('已导出 400 × 300 PNG');
+        toast('已导出 ${art.profile.display.resolution} PNG');
         return;
       }
       final versionName = art.name;

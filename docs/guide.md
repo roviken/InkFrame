@@ -57,6 +57,10 @@ flutter run -d windows
 
 macOS 最后一条命令使用 `flutter run -d macos`。首次初始化只生成缺失的 Windows 和 macOS 原生工程，保留已有目录。发布前需确定正式应用标识和签名。
 
+## 演示设备
+
+在「设备连接」选择演示设备面板，再连接。设备型号独立于作品。两者不匹配时，请切换作品的屏幕型号，或断开后更改演示面板再连接。[查看支持范围](display-compatibility/README.md)。
+
 ## 编译固件
 
 在已激活的 ESP-IDF 5.5.3 终端中，从仓库根目录执行以下命令。

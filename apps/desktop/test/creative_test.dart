@@ -18,7 +18,7 @@ void main() {
       ..flipX = true
       ..flipY = true
       ..angle = 35;
-    a.calibration['c4'] = [1, 2, 3, 4];
+    a.calibration[a.profile.id] = [1, 2, 3, 4];
     a.texts.add(Lettering('A\nBC')
       ..bold = false
       ..alignment = 2
