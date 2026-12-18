@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../ble_controller.dart';
+import '../file_types.dart';
 import '../theme.dart';
 
 class DeviceScreen extends StatelessWidget {
@@ -226,19 +227,27 @@ class OtaScreen extends StatelessWidget {
   });
 
   Future<void> _pickIfw() async {
-    final file = await openFile(acceptedTypeGroups: [
-      const XTypeGroup(label: 'IFW Package', extensions: ['ifw']),
-    ]);
-    if (file == null) return;
-    ctrl.setIfwPackage(await file.readAsBytes(), file.name);
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        InkFrameFileTypes.ifwPackage,
+      ]);
+      if (file == null) return;
+      ctrl.setIfwPackage(await file.readAsBytes(), file.name);
+    } catch (e) {
+      onToast('选择固件包失败: $e');
+    }
   }
 
   Future<void> _pickPem() async {
-    final file = await openFile(acceptedTypeGroups: [
-      const XTypeGroup(label: 'PEM Public Key', extensions: ['pem']),
-    ]);
-    if (file == null) return;
-    ctrl.setPublicKey(await file.readAsString());
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        InkFrameFileTypes.pemPublicKey,
+      ]);
+      if (file == null) return;
+      ctrl.setPublicKey(await file.readAsString());
+    } catch (e) {
+      onToast('选择公钥失败: $e');
+    }
   }
 
   @override
@@ -415,8 +424,16 @@ class _DevLine extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(title, style: const TextStyle(fontSize: 12)),
-            Text(value,
-                style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+              ),
+            ),
           ],
         ),
       ),

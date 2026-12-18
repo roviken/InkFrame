@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'ble_controller.dart';
+import 'file_types.dart';
 import 'screens/device_ota_screen.dart';
 import 'screens/editor_screen.dart';
 import 'screens/home_works_mine.dart';
@@ -96,17 +97,19 @@ class _MobileShellState extends State<MobileShell> {
   }
 
   Future<void> _pickImageAndEdit() async {
-    final file = await openFile(acceptedTypeGroups: [
-      const XTypeGroup(
-        label: 'Images',
-        extensions: ['png', 'jpg', 'jpeg', 'webp'],
-      ),
-    ]);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    await widget.ctrl.loadImage(bytes, name: file.name);
-    if (!mounted) return;
-    _openEditor();
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        InkFrameFileTypes.image,
+      ]);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      await widget.ctrl.loadImage(bytes, name: file.name);
+      if (!mounted) return;
+      _openEditor();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('选择图片失败: $e');
+    }
   }
 
   void _openEditor() {
