@@ -8,5 +8,5 @@ idf_component_register(
         "ota_ble_service.c"
     INCLUDE_DIRS "include"
     REQUIRES spi_flash app_update esp_partition mbedtls esp_system log
-    PRIV_REQUIRES bt
+    PRIV_REQUIRES bt esp_app_format
 )

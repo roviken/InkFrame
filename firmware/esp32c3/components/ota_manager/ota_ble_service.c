@@ -8,6 +8,8 @@ static const char *TAG = "ota_ble";
 
 #if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BT_NIMBLE_ENABLED)
 
+#include <string.h>
+#include "esp_app_desc.h"
 #include "host/ble_hs.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -65,6 +67,20 @@ static int gatt_ota_access_cb(uint16_t conn_handle, uint16_t attr_handle,
     return 0;
 }
 
+// Firmware Revision String from the running image, independent of the OTA slot.
+static int read_firmware_revision(uint16_t conn, uint16_t attr,
+                                  struct ble_gatt_access_ctxt *ctx, void *arg) {
+    (void)conn;
+    (void)attr;
+    (void)arg;
+    if (ctx->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
+    const esp_app_desc_t *app = esp_app_get_description();
+    size_t len = strnlen(app->version, sizeof(app->version));
+    if (!len) return BLE_ATT_ERR_UNLIKELY;
+    return os_mbuf_append(ctx->om, app->version, len) == 0
+        ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+
 static const struct ble_gatt_svc_def gatt_svcs[] = {
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
@@ -82,6 +98,18 @@ static const struct ble_gatt_svc_def gatt_svcs[] = {
                 .access_cb = gatt_ota_access_cb,
                 .arg = (void *)1,
                 .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+            },
+            {0}
+        },
+    },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = BLE_UUID16_DECLARE(0x180A),
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = BLE_UUID16_DECLARE(0x2A26),
+                .access_cb = read_firmware_revision,
+                .flags = BLE_GATT_CHR_F_READ,
             },
             {0}
         },
