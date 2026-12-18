@@ -189,4 +189,100 @@ void main() {
       expect(ctrl.selectedLayerId, isNull);
     });
   });
+
+  testWidgets('loadTemplate(-1) creates pure white blank canvas and preserves templates',
+      (tester) async {
+    bool isAllSolidColor(Uint8List rgba, int argb) {
+      final a = (argb >> 24) & 0xFF;
+      final r = (argb >> 16) & 0xFF;
+      final g = (argb >> 8) & 0xFF;
+      final b = argb & 0xFF;
+      for (var i = 0; i < rgba.length; i += 4) {
+        if (rgba[i] != r ||
+            rgba[i + 1] != g ||
+            rgba[i + 2] != b ||
+            rgba[i + 3] != a) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    final ctrl = MobileStudioController(persistent: false);
+    addTearDown(ctrl.dispose);
+
+    await tester.runAsync(() async {
+      final panelWhite =
+          ctrl.artwork.profile.colors.ink(ctrl.artwork.profile.colors.lightInk);
+
+      await ctrl.loadTemplate(0);
+      expect(ctrl.artwork.templateId, 0);
+      expect(ctrl.artwork.name, mobileTemplates.first.title);
+      expect(isAllSolidColor(ctrl.composedRgba!, 0xFFFFFFFF), isFalse);
+
+      await ctrl.addTextLayer(text: '模板测试文字');
+      await ctrl.setBrightness(20);
+      expect(ctrl.artwork.layers.length, 1);
+
+      await ctrl.loadTemplate(-1);
+      expect(ctrl.artwork.templateId, -1);
+      expect(ctrl.artwork.name, '空白画布');
+      expect(ctrl.artwork.sourceBytes, isNull);
+      expect(ctrl.artwork.layers, isEmpty);
+      expect(ctrl.selectedLayerId, isNull);
+      expect(ctrl.artwork.brightness, 0);
+      expect(ctrl.artwork.contrast, 0);
+      expect(ctrl.artwork.saturation, 0);
+      expect(ctrl.artwork.detailBoost, isFalse);
+      expect(ctrl.composedRgba, isNotNull);
+      expect(ctrl.previewRgba, isNotNull);
+      expect(isAllSolidColor(ctrl.composedRgba!, 0xFFFFFFFF), isTrue);
+      expect(isAllSolidColor(ctrl.previewRgba!, panelWhite), isTrue);
+
+      final roundtrip = MobileArtwork.fromJson(ctrl.artwork.toJson());
+      expect(roundtrip.templateId, -1);
+      expect(roundtrip.layers, isEmpty);
+
+      await ctrl.undo();
+      expect(ctrl.artwork.templateId, 0);
+      expect(ctrl.artwork.layers.length, 1);
+      expect(isAllSolidColor(ctrl.composedRgba!, 0xFFFFFFFF), isFalse);
+
+      await ctrl.redo();
+      expect(ctrl.artwork.templateId, -1);
+      expect(ctrl.artwork.layers, isEmpty);
+      expect(isAllSolidColor(ctrl.composedRgba!, 0xFFFFFFFF), isTrue);
+      expect(isAllSolidColor(ctrl.previewRgba!, panelWhite), isTrue);
+
+      for (final tpl in mobileTemplates) {
+        await ctrl.loadTemplate(tpl.id);
+        expect(ctrl.artwork.templateId, tpl.id);
+        expect(ctrl.artwork.name, tpl.title);
+        expect(ctrl.artwork.sourceBytes, isNull);
+        expect(ctrl.artwork.layers, isEmpty);
+        expect(ctrl.composedRgba, isNotNull);
+        expect(isAllSolidColor(ctrl.composedRgba!, 0xFFFFFFFF), isFalse);
+      }
+    });
+  });
+
+  testWidgets('tapping 新建画布 opens blank canvas instead of template',
+      (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(const InkFrameMobileApp(persistent: false));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('新建画布'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('空白画布 · 未保存'), findsOneWidget);
+    expect(find.textContaining('林间小屋'), findsNothing);
+  });
 }

@@ -283,4 +283,64 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('new blank canvas is pure white and templates still load content',
+      (tester) async {
+    bool isAllPureWhite(Uint8List rgba) {
+      for (var i = 0; i < rgba.length; i += 4) {
+        if (rgba[i] != 255 ||
+            rgba[i + 1] != 255 ||
+            rgba[i + 2] != 255 ||
+            rgba[i + 3] != 255) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(const InkFrameStudio(persistent: false));
+    final dynamic state = tester.state(find.byType(Studio));
+
+    await tester.runAsync(() async {
+      for (int i = 0; i < templates.length; i++) {
+        final tpl = templateImage(i);
+        final bd = await tpl.toByteData(format: ui.ImageByteFormat.rawRgba);
+        tpl.dispose();
+        expect(isAllPureWhite(bd!.buffer.asUint8List()), isFalse,
+            reason: 'template $i should render visible content');
+      }
+
+      await state.replace(Artwork()
+        ..template = 0
+        ..name = templates[0]
+        ..profile = state.art.profile);
+      state.art.texts.add(Lettering('旧文字', center: const Offset(100, 75)));
+      state.render();
+      final beforeBd =
+          await state.input!.toByteData(format: ui.ImageByteFormat.rawRgba);
+      expect(isAllPureWhite(beforeBd!.buffer.asUint8List()), isFalse);
+    });
+
+    await tester.tap(find.text('新建画布'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('保留当前作品？'), findsOneWidget);
+    await tester.tap(find.text('放弃修改'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(state.art.template, -1);
+    expect(state.art.texts, isEmpty);
+
+    await tester.runAsync(() async {
+      final blankBd =
+          await state.input!.toByteData(format: ui.ImageByteFormat.rawRgba);
+      expect(isAllPureWhite(blankBd!.buffer.asUint8List()), isTrue);
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
 }

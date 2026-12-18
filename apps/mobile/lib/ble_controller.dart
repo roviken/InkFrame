@@ -321,22 +321,38 @@ class MobileStudioController extends ChangeNotifier {
 
   Future<void> loadTemplate(int templateId) async {
     _pushUndo();
-    final spec = mobileTemplates.firstWhere(
-      (t) => t.id == templateId,
-      orElse: () => mobileTemplates.first,
-    );
-    artwork = MobileArtwork(
-      name: spec.title,
-      profile: artwork.profile,
-      dither: artwork.dither,
-      ditherEnabled: artwork.ditherEnabled,
-      fitMode: MobileFitMode.contain,
-      contrast: 8,
-      saturation: 0,
-      detailBoost: false,
-      templateId: spec.id,
-      sourceBytes: null,
-    );
+    if (templateId < 0) {
+      artwork = MobileArtwork(
+        name: '空白画布',
+        profile: artwork.profile,
+        dither: artwork.dither,
+        ditherEnabled: artwork.ditherEnabled,
+        fitMode: MobileFitMode.contain,
+        brightness: 0,
+        contrast: 0,
+        saturation: 0,
+        detailBoost: false,
+        templateId: -1,
+        sourceBytes: null,
+      );
+    } else {
+      final spec = mobileTemplates.firstWhere(
+        (t) => t.id == templateId,
+        orElse: () => mobileTemplates.first,
+      );
+      artwork = MobileArtwork(
+        name: spec.title,
+        profile: artwork.profile,
+        dither: artwork.dither,
+        ditherEnabled: artwork.ditherEnabled,
+        fitMode: MobileFitMode.contain,
+        contrast: 8,
+        saturation: 0,
+        detailBoost: false,
+        templateId: spec.id,
+        sourceBytes: null,
+      );
+    }
     selectedLayerId = null;
     hasUnsavedChanges = true;
     await _decodeAndRender(recordUndo: false);
