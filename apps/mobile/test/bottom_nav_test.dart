@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 // Keep compatibility with Flutter SDKs before Material was split out.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inkframe_mobile/main.dart';
 import 'package:inkframe_mobile/theme.dart';
@@ -296,6 +297,68 @@ void main() {
     expect(idle.flagsCollection.isButton, isTrue);
     expect(idle.flagsCollection.isSelected, isNot(Tristate.isTrue));
     handle.dispose();
+  });
+
+  testWidgets('screen reader tap action selects a tab', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final handle = tester.ensureSemantics();
+    var selected = 0;
+    await tester.pumpWidget(_harness(
+      child: StatefulBuilder(
+        builder: (context, setState) {
+          return InkFrameBottomNav(
+            selectedIndex: selected,
+            onSelected: (i) => setState(() => selected = i),
+            items: _items,
+          );
+        },
+      ),
+    ));
+
+    final works = tester.getSemantics(_item(1));
+    expect(works.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+
+    tester.semantics.tap(find.semantics.byLabel('作品'));
+    await tester.pump();
+    expect(selected, 1);
+    handle.dispose();
+  });
+
+  testWidgets('rapid retarget continues from the current indicator position',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var selected = 0;
+    await tester.pumpWidget(_harness(
+      child: StatefulBuilder(
+        builder: (context, setState) {
+          return InkFrameBottomNav(
+            selectedIndex: selected,
+            onSelected: (i) => setState(() => selected = i),
+            items: _items,
+          );
+        },
+      ),
+    ));
+
+    await tester.tap(_item(3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final mid = tester.getRect(_indicator()).center.dx;
+    final destination = tester.getRect(_item(3)).center.dx;
+    expect(mid, lessThan(destination - 8));
+
+    await tester.tap(_item(1));
+    await tester.pump();
+    final afterRetarget = tester.getRect(_indicator()).center.dx;
+    expect(afterRetarget, closeTo(mid, 2));
   });
 
   testWidgets('tab stack keeps each page scroll offset when switching',

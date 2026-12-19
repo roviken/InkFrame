@@ -50,14 +50,14 @@ class InkFrameBottomNav extends StatefulWidget {
 class _InkFrameBottomNavState extends State<InkFrameBottomNav>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late int _fromIndex;
-  late int _toIndex;
+  late double _fromIndex;
+  late double _toIndex;
 
   @override
   void initState() {
     super.initState();
-    _fromIndex = widget.selectedIndex;
-    _toIndex = widget.selectedIndex;
+    _fromIndex = widget.selectedIndex.toDouble();
+    _toIndex = widget.selectedIndex.toDouble();
     _controller = AnimationController(
       vsync: this,
       duration: InkFrameBottomNav.switchDuration,
@@ -75,8 +75,8 @@ class _InkFrameBottomNavState extends State<InkFrameBottomNav>
   void didUpdateWidget(covariant InkFrameBottomNav oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex) {
-      _fromIndex = oldWidget.selectedIndex;
-      _toIndex = widget.selectedIndex;
+      _fromIndex = _animatedIndex;
+      _toIndex = widget.selectedIndex.toDouble();
       _syncMotionPreference();
       if (_controller.duration == Duration.zero) {
         _controller.value = 1;
@@ -209,6 +209,7 @@ class _InkFrameBottomNavButton extends StatelessWidget {
       button: true,
       selected: selected,
       label: item.label,
+      onTap: onTap,
       child: ExcludeSemantics(
         child: InkWell(
           onTap: onTap,
