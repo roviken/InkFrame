@@ -77,10 +77,57 @@ Future<Uint8List> _defaultQuantize(
       detailBoost,
     ));
 
+/// Software-side scan stays unfiltered so name-only old firmware is not dropped
+/// by a system `withServices` constraint.
+const bool mobileBleScanUsesSystemServiceFilter = false;
+
+final _inkFrameNameBoundary =
+    RegExp(r'^InkFrame(?:[-_]|$)', caseSensitive: false);
+
+String _bleUuid(String uuid) => BleUuidParser.string(uuid);
+
+bool _advertisesInkFrameService(BleDevice d) {
+  final advertised = d.services.map(_bleUuid).toSet();
+  return advertised.contains(_bleUuid(MobileBleTransport.otaServiceUuid)) ||
+      advertised.contains(_bleUuid(MobileBleTransport.imgServiceUuid));
+}
+
+bool inkFrameNameMatches(String? name) =>
+    _inkFrameNameBoundary.hasMatch((name ?? '').trim());
+
 bool isInkFrameBleDevice(BleDevice d) =>
-    d.services.contains(MobileBleTransport.otaServiceUuid) ||
-    d.services.contains(MobileBleTransport.imgServiceUuid) ||
-    RegExp(r'^InkFrame(?:[-_]|$)', caseSensitive: false).hasMatch(d.name ?? '');
+    _advertisesInkFrameService(d) || inkFrameNameMatches(d.name);
+
+bool _hasCompleteGattService(
+  List<BleService> services,
+  String serviceUuid,
+  String ctrlUuid,
+  String dataUuid,
+) {
+  final wantService = _bleUuid(serviceUuid);
+  final wantCtrl = _bleUuid(ctrlUuid);
+  final wantData = _bleUuid(dataUuid);
+  return services.any((service) {
+    if (_bleUuid(service.uuid) != wantService) return false;
+    final ids = service.characteristics.map((c) => _bleUuid(c.uuid)).toSet();
+    return ids.contains(wantCtrl) && ids.contains(wantData);
+  });
+}
+
+/// Identity is confirmed only after GATT discovery. Advertised names are hints.
+bool supportsInkFrameGatt(List<BleService> services) =>
+    _hasCompleteGattService(
+      services,
+      MobileBleTransport.otaServiceUuid,
+      MobileBleTransport.otaCtrlUuid,
+      MobileBleTransport.otaDataUuid,
+    ) ||
+    _hasCompleteGattService(
+      services,
+      MobileBleTransport.imgServiceUuid,
+      MobileBleTransport.imgCtrlUuid,
+      MobileBleTransport.imgDataUuid,
+    );
 
 String? parseAdvertisedModel(BleDevice? d) =>
     RegExp(r'^InkFrame-([A-Za-z0-9]+)-[0-9a-fA-F]{8}$')
@@ -972,6 +1019,24 @@ class MobileStudioController extends ChangeNotifier {
   }
 
   // BLE scanning & device connection
+  void considerScannedDevice(BleDevice d) {
+    if (!isInkFrameBleDevice(d)) return;
+    final existingIdx =
+        scannedDevices.indexWhere((x) => x.deviceId == d.deviceId);
+    if (existingIdx < 0) {
+      scannedDevices.add(d);
+    } else {
+      scannedDevices[existingIdx] = d;
+    }
+    scannedDevices.sort((a, b) {
+      final aInk = isInkFrameBleDevice(a) ? 0 : 1;
+      final bInk = isInkFrameBleDevice(b) ? 0 : 1;
+      if (aInk != bInk) return aInk - bInk;
+      return (b.rssi ?? -999).compareTo(a.rssi ?? -999);
+    });
+    _safeNotify();
+  }
+
   Future<void> startScan() async {
     if (scanning) return;
     scanning = true;
@@ -982,25 +1047,9 @@ class MobileStudioController extends ChangeNotifier {
 
     StreamSubscription<BleDevice>? sub;
     try {
-      sub = UniversalBle.scanStream.listen((d) {
-        final name = d.name ?? '';
-        if (name.isEmpty && !isInkFrameBleDevice(d)) return;
-        final existingIdx =
-            scannedDevices.indexWhere((x) => x.deviceId == d.deviceId);
-        if (existingIdx < 0) {
-          scannedDevices.add(d);
-        } else {
-          scannedDevices[existingIdx] = d;
-        }
-        scannedDevices.sort((a, b) {
-          final aInk = isInkFrameBleDevice(a) ? 0 : 1;
-          final bInk = isInkFrameBleDevice(b) ? 0 : 1;
-          if (aInk != bInk) return aInk - bInk;
-          return (b.rssi ?? -999).compareTo(a.rssi ?? -999);
-        });
-        _safeNotify();
-      });
+      sub = UniversalBle.scanStream.listen(considerScannedDevice);
 
+      // Keep the OS scan unfiltered; old firmware may advertise only a name.
       await UniversalBle.startScan();
       await Future.delayed(const Duration(seconds: 4));
       await UniversalBle.stopScan();
@@ -1034,6 +1083,9 @@ class MobileStudioController extends ChangeNotifier {
         connectedDevice = null;
         connectedFirmwareVersion = null;
       } else {
+        if (!isInkFrameBleDevice(device)) {
+          throw StateError('不是 InkFrame 候选设备');
+        }
         if (connectedDevice != null) {
           await _connSub?.cancel();
           _connSub = null;
@@ -1041,6 +1093,10 @@ class MobileStudioController extends ChangeNotifier {
         }
         await UniversalBle.connect(device.deviceId);
         final services = await UniversalBle.discoverServices(device.deviceId);
+        if (!supportsInkFrameGatt(services)) {
+          await UniversalBle.disconnect(device.deviceId);
+          throw FormatException('设备不兼容：未发现完整的 InkFrame GATT 服务');
+        }
         String? version;
         if (services.any((s) =>
             s.uuid == BleUuidParser.string('180a') &&
