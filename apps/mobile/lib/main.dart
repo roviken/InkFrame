@@ -10,6 +10,8 @@ import 'screens/editor_screen.dart';
 import 'screens/home_works_mine.dart';
 import 'storage/works_store.dart';
 import 'theme.dart';
+import 'widgets/inkframe_bottom_nav.dart';
+import 'widgets/inkframe_tab_stack.dart';
 
 void main() {
   runApp(const InkFrameMobileApp());
@@ -164,19 +166,12 @@ class _MobileShellState extends State<MobileShell> {
 
     return Scaffold(
       backgroundColor: ctrl.darkTheme ? null : AppTheme.surface,
-      body: SafeArea(child: pages[_tab]),
-      bottomNavigationBar: NavigationBar(
+      body: SafeArea(
+        child: InkFrameTabStack(index: _tab, children: pages),
+      ),
+      bottomNavigationBar: InkFrameBottomNav(
         selectedIndex: _tab,
-        backgroundColor: ctrl.darkTheme
-            ? null
-            : Colors.white.withValues(alpha: 0.94),
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: '首页'),
-          NavigationDestination(icon: Icon(Icons.grid_view), label: '作品'),
-          NavigationDestination(icon: Icon(Icons.bluetooth), label: '设备'),
-          NavigationDestination(icon: Icon(Icons.person_outline), label: '我的'),
-        ],
+        onSelected: (i) => setState(() => _tab = i),
       ),
     );
   }
