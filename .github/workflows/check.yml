@@ -26,6 +26,19 @@ jobs:
       - run: dart analyze ../../packages --packages=.dart_tool/package_config.json
       - run: flutter test
       - run: flutter build ${{ matrix.target }} --debug
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
   panel-manager:
     runs-on: ubuntu-latest
     steps:

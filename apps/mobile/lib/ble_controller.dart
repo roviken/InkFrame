@@ -14,6 +14,24 @@ import 'package:universal_ble/universal_ble.dart';
 import 'models/artwork.dart';
 import 'storage/works_store.dart';
 
+typedef MobileSourceDecoder = Future<ui.Image> Function(MobileArtwork artwork);
+
+typedef MobileFrameQuantizer = Future<Uint8List> Function(
+  Uint8List rgba,
+  DisplayProfile profile,
+  Dither dither,
+  double brightness,
+  double contrast,
+  double saturation,
+  bool detailBoost,
+);
+
+typedef _RenderedFrame = ({
+  Uint8List rgba,
+  DisplayProfile profile,
+  int revision,
+});
+
 typedef _QuantizeRequest = (
   Uint8List rgba,
   DisplayProfile profile,
@@ -39,6 +57,25 @@ Uint8List _quantizeTask(_QuantizeRequest req) {
     saturation: saturation,
   );
 }
+
+Future<Uint8List> _defaultQuantize(
+  Uint8List rgba,
+  DisplayProfile profile,
+  Dither dither,
+  double brightness,
+  double contrast,
+  double saturation,
+  bool detailBoost,
+) =>
+    compute(_quantizeTask, (
+      rgba,
+      profile,
+      dither,
+      brightness,
+      contrast,
+      saturation,
+      detailBoost,
+    ));
 
 bool isInkFrameBleDevice(BleDevice d) =>
     d.services.contains(MobileBleTransport.otaServiceUuid) ||
@@ -133,6 +170,8 @@ class _OtaAdapter implements OtaTransport {
 class MobileStudioController extends ChangeNotifier {
   WorksStore? _store;
   final bool persistent;
+  final MobileSourceDecoder _sourceDecoder;
+  final MobileFrameQuantizer _quantizer;
 
   // BLE state
   final List<BleDevice> scannedDevices = [];
@@ -149,8 +188,21 @@ class MobileStudioController extends ChangeNotifier {
     templateId: 0,
   );
   ui.Image? _decodedSource;
+  int _sourceSeq = 0;
+  int _decodedSourceSeq = -1;
+  int _loadSeq = 0;
+  Future<ui.Image?>? _activeDecode;
+  int _activeDecodeSeq = -1;
+
   Uint8List? composedRgba;
   Uint8List? previewRgba;
+  DisplayProfile? _renderedProfile;
+  int _editRevision = 0;
+  int _dirtyRevision = 0;
+  int _renderedRevision = -1;
+  Future<void>? _activeRender;
+  int _activeRenderRevision = -1;
+
   String? selectedLayerId;
   bool hasUnsavedChanges = false;
   bool rendering = false;
@@ -180,8 +232,14 @@ class MobileStudioController extends ChangeNotifier {
   BleOtaTransport? _activeOtaTransport;
   bool _disposed = false;
 
-  MobileStudioController({this.persistent = true, WorksStore? store})
-      : _store = store;
+  MobileStudioController({
+    this.persistent = true,
+    WorksStore? store,
+    MobileSourceDecoder? sourceDecoder,
+    MobileFrameQuantizer? quantizer,
+  })  : _store = store,
+        _sourceDecoder = sourceDecoder ?? decodeMobileSourceImage,
+        _quantizer = quantizer ?? _defaultQuantize;
 
   bool get autoConnect => settings.autoConnect;
   bool get darkTheme => settings.darkTheme;
@@ -192,6 +250,11 @@ class MobileStudioController extends ChangeNotifier {
   bool get canUndo => _undoStack.isNotEmpty;
   bool get canRedo => _redoStack.isNotEmpty;
   String? get deviceModel => parseAdvertisedModel(connectedDevice);
+  DisplayProfile? get renderedProfile => _renderedProfile;
+  bool get isPreviewFresh =>
+      previewRgba != null &&
+      _renderedRevision == _editRevision &&
+      _renderedProfile == artwork.profile;
 
   MobileTextLayer? get selectedLayer {
     if (selectedLayerId == null) return null;
@@ -202,11 +265,17 @@ class MobileStudioController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    final loadSeq = _loadSeq;
     _store ??= persistent
         ? await WorksStore.openDefault()
         : WorksStore(inMemory: true);
     settings = await _store!.loadSettings();
     savedWorks = await _store!.listWorks();
+    if (_disposed) return;
+    if (loadSeq != _loadSeq) {
+      _safeNotify();
+      return;
+    }
     await _decodeAndRender(recordUndo: false);
   }
 
@@ -217,10 +286,14 @@ class MobileStudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _loadSeq++;
+    _sourceSeq++;
+    _renderSeq++;
     _undoGroupTimer?.cancel();
     _connSub?.cancel();
     _decodedSource?.dispose();
     _decodedSource = null;
+    _decodedSourceSeq = -1;
     super.dispose();
   }
 
@@ -248,58 +321,169 @@ class MobileStudioController extends ChangeNotifier {
     _redoStack.clear();
   }
 
+  void _markSourceChanged() {
+    _sourceSeq++;
+    _editRevision++;
+    _dirtyRevision++;
+    _decodedSource?.dispose();
+    _decodedSource = null;
+    _decodedSourceSeq = -1;
+  }
+
+  static bool _hasSameVisualState(MobileArtwork a, MobileArtwork b) {
+    if (a.profile != b.profile ||
+        a.dither != b.dither ||
+        a.ditherEnabled != b.ditherEnabled ||
+        a.fitMode != b.fitMode ||
+        a.rotationTurns != b.rotationTurns ||
+        a.angle != b.angle ||
+        a.flipX != b.flipX ||
+        a.flipY != b.flipY ||
+        a.zoom != b.zoom ||
+        a.pan != b.pan ||
+        a.brightness != b.brightness ||
+        a.contrast != b.contrast ||
+        a.saturation != b.saturation ||
+        a.detailBoost != b.detailBoost ||
+        a.templateId != b.templateId ||
+        a.sourceBytes != b.sourceBytes ||
+        a.layers.length != b.layers.length) {
+      return false;
+    }
+    for (var i = 0; i < a.layers.length; i++) {
+      final la = a.layers[i];
+      final lb = b.layers[i];
+      if (la.id != lb.id ||
+          la.text != lb.text ||
+          la.x != lb.x ||
+          la.y != lb.y ||
+          la.fontSize != lb.fontSize ||
+          la.color != lb.color ||
+          la.bold != lb.bold ||
+          la.align != lb.align ||
+          la.visible != lb.visible) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<ui.Image?> _ensureDecodedSource(
+    int sourceSeq,
+    MobileArtwork snapshot,
+  ) async {
+    if (_decodedSource != null && _decodedSourceSeq == sourceSeq) {
+      return _decodedSource;
+    }
+    if (_activeDecode != null && _activeDecodeSeq == sourceSeq) {
+      return _activeDecode;
+    }
+    final future = _runDecode(sourceSeq, snapshot);
+    _activeDecode = future;
+    _activeDecodeSeq = sourceSeq;
+    try {
+      return await future;
+    } finally {
+      if (identical(_activeDecode, future)) {
+        _activeDecode = null;
+        _activeDecodeSeq = -1;
+      }
+    }
+  }
+
+  Future<ui.Image?> _runDecode(int sourceSeq, MobileArtwork snapshot) async {
+    final ui.Image decoded;
+    try {
+      decoded = await _sourceDecoder(snapshot);
+    } catch (_) {
+      if (_disposed || sourceSeq != _sourceSeq) {
+        return null;
+      }
+      rethrow;
+    }
+    if (_disposed || sourceSeq != _sourceSeq) {
+      decoded.dispose();
+      return null;
+    }
+    _decodedSource?.dispose();
+    _decodedSource = decoded;
+    _decodedSourceSeq = sourceSeq;
+    return decoded;
+  }
+
   Future<void> undo() async {
     if (!canUndo) return;
-    _redoStack.add(artwork.copy());
+    final current = artwork;
+    _redoStack.add(current.copy());
     final previous = _undoStack.removeLast();
-    final sourceChanged = previous.sourceBytes != artwork.sourceBytes ||
-        previous.templateId != artwork.templateId;
+    final sourceChanged = previous.sourceBytes != current.sourceBytes ||
+        previous.templateId != current.templateId;
+    final visualChanged =
+        sourceChanged || !_hasSameVisualState(previous, current);
     artwork = previous;
     _lastUndoGroup = null;
     if (selectedLayerId != null && selectedLayer == null) {
       selectedLayerId = null;
     }
+    _dirtyRevision++;
     hasUnsavedChanges = true;
     if (sourceChanged) {
+      _loadSeq++;
+      _markSourceChanged();
       await _decodeAndRender(recordUndo: false);
-    } else {
+    } else if (visualChanged) {
+      _editRevision++;
       await recomputePreview();
+    } else {
+      _safeNotify();
     }
   }
 
   Future<void> redo() async {
     if (!canRedo) return;
-    _undoStack.add(artwork.copy());
+    final current = artwork;
+    _undoStack.add(current.copy());
     final next = _redoStack.removeLast();
-    final sourceChanged = next.sourceBytes != artwork.sourceBytes ||
-        next.templateId != artwork.templateId;
+    final sourceChanged = next.sourceBytes != current.sourceBytes ||
+        next.templateId != current.templateId;
+    final visualChanged = sourceChanged || !_hasSameVisualState(next, current);
     artwork = next;
     _lastUndoGroup = null;
     if (selectedLayerId != null && selectedLayer == null) {
       selectedLayerId = null;
     }
+    _dirtyRevision++;
     hasUnsavedChanges = true;
     if (sourceChanged) {
+      _loadSeq++;
+      _markSourceChanged();
       await _decodeAndRender(recordUndo: false);
-    } else {
+    } else if (visualChanged) {
+      _editRevision++;
       await recomputePreview();
+    } else {
+      _safeNotify();
     }
   }
 
   Future<void> _decodeAndRender({bool recordUndo = false}) async {
     if (recordUndo) _pushUndo();
-    final nextSource = await decodeMobileSourceImage(artwork);
-    if (_disposed) {
-      nextSource.dispose();
+    final sourceSeq = _sourceSeq;
+    final snapshot = artwork.copy();
+    final decoded = await _ensureDecodedSource(sourceSeq, snapshot);
+    if (_disposed || decoded == null || sourceSeq != _sourceSeq) return;
+    if (isPreviewFresh) return;
+    if (_activeRender != null && _activeRenderRevision == _editRevision) {
+      await _activeRender;
       return;
     }
-    _decodedSource?.dispose();
-    _decodedSource = nextSource;
     await recomputePreview();
   }
 
   Future<void> loadImage(Uint8List bytes, {String? name}) async {
     _pushUndo();
+    _loadSeq++;
+    _markSourceChanged();
     artwork = MobileArtwork(
       name: (name != null && name.trim().isNotEmpty)
           ? name.trim()
@@ -321,6 +505,8 @@ class MobileStudioController extends ChangeNotifier {
 
   Future<void> loadTemplate(int templateId) async {
     _pushUndo();
+    _loadSeq++;
+    _markSourceChanged();
     final spec = mobileTemplates.firstWhere(
       (t) => t.id == templateId,
       orElse: () => mobileTemplates.first,
@@ -343,35 +529,57 @@ class MobileStudioController extends ChangeNotifier {
   }
 
   Future<void> loadSavedWork(SavedWorkEntry entry) async {
+    final loadSeq = ++_loadSeq;
     _store ??= persistent
         ? await WorksStore.openDefault()
         : WorksStore(inMemory: true);
     final loaded = await _store!.loadWork(entry.id);
+    if (_disposed || loadSeq != _loadSeq) return;
     if (loaded == null) {
       throw StateError('作品文件不存在或已损坏');
     }
     _undoStack.clear();
     _redoStack.clear();
     _lastUndoGroup = null;
+    _markSourceChanged();
     artwork = loaded;
     selectedLayerId = null;
     hasUnsavedChanges = false;
     await _decodeAndRender(recordUndo: false);
   }
 
-  Future<Uint8List> exportPreviewPngBytes() async {
-    if (previewRgba == null) {
+  Future<_RenderedFrame> _ensureLatestFrame() async {
+    while (true) {
+      if (_disposed) {
+        throw StateError('编辑器已关闭');
+      }
+      if (isPreviewFresh) {
+        return (
+          rgba: previewRgba!,
+          profile: _renderedProfile!,
+          revision: _renderedRevision,
+        );
+      }
+      final active = _activeRender;
+      if (active != null && _activeRenderRevision == _editRevision) {
+        await active;
+        continue;
+      }
+      final targetRevision = _editRevision;
       await recomputePreview();
+      if (_disposed) {
+        throw StateError('编辑器已关闭');
+      }
+      if (!isPreviewFresh &&
+          _editRevision == targetRevision &&
+          _activeRender == null) {
+        throw StateError('无法生成预览像素数据');
+      }
     }
-    final rgba = previewRgba;
-    if (rgba == null) {
-      throw StateError('尚未生成可导出的预览画面');
-    }
-    final img = await rgbaToUiImage(
-      rgba,
-      artwork.profile.width,
-      artwork.profile.height,
-    );
+  }
+
+  Future<Uint8List> _encodePng(Uint8List rgba, DisplayProfile profile) async {
+    final img = await rgbaToUiImage(rgba, profile.width, profile.height);
     try {
       final bd = await img.toByteData(format: ui.ImageByteFormat.png);
       if (bd == null) throw StateError('PNG 编码失败');
@@ -381,6 +589,11 @@ class MobileStudioController extends ChangeNotifier {
     }
   }
 
+  Future<Uint8List> exportPreviewPngBytes() async {
+    final frame = await _ensureLatestFrame();
+    return _encodePng(frame.rgba, frame.profile);
+  }
+
   Future<SavedWorkEntry> saveCurrentWork({
     String? name,
     bool asNew = false,
@@ -388,16 +601,38 @@ class MobileStudioController extends ChangeNotifier {
     _store ??= persistent
         ? await WorksStore.openDefault()
         : WorksStore(inMemory: true);
+    final frame = await _ensureLatestFrame();
     if (asNew) {
       artwork.id = 'work_${DateTime.now().microsecondsSinceEpoch}';
+      _dirtyRevision++;
+      hasUnsavedChanges = true;
     }
-    if (name != null && name.trim().isNotEmpty) {
-      artwork.name = name.trim();
+    final trimmedName = name?.trim();
+    if (trimmedName != null &&
+        trimmedName.isNotEmpty &&
+        trimmedName != artwork.name) {
+      artwork.name = trimmedName;
+      _dirtyRevision++;
+      hasUnsavedChanges = true;
     }
-    final pngBytes = await exportPreviewPngBytes();
-    final entry = await _store!.saveWork(artwork, pngBytes);
-    savedWorks = await _store!.listWorks();
-    hasUnsavedChanges = false;
+    // Capture metadata snapshot and dirty revision together with the rendered frame.
+    final snapshot = artwork.copy();
+    final savedDirtyRevision = _dirtyRevision;
+    final pngBytes = await _encodePng(frame.rgba, frame.profile);
+    if (_disposed) {
+      throw StateError('编辑器已关闭');
+    }
+    final entry = await _store!.saveWork(snapshot, pngBytes);
+    if (_disposed) return entry;
+    if (artwork.id == snapshot.id && _dirtyRevision == savedDirtyRevision) {
+      artwork.updatedAt = entry.updatedAt;
+    }
+    final works = await _store!.listWorks();
+    if (_disposed) return entry;
+    savedWorks = works;
+    if (_dirtyRevision == savedDirtyRevision) {
+      hasUnsavedChanges = false;
+    }
     _safeNotify();
     return entry;
   }
@@ -406,10 +641,14 @@ class MobileStudioController extends ChangeNotifier {
     final trimmed = newName.trim();
     if (trimmed.isEmpty || _store == null) return;
     await _store!.updateWorkMetadata(id, name: trimmed);
-    if (artwork.id == id) {
+    if (_disposed) return;
+    if (artwork.id == id && artwork.name != trimmed) {
       artwork.name = trimmed;
+      _dirtyRevision++;
     }
-    savedWorks = await _store!.listWorks();
+    final works = await _store!.listWorks();
+    if (_disposed) return;
+    savedWorks = works;
     _safeNotify();
   }
 
@@ -419,58 +658,105 @@ class MobileStudioController extends ChangeNotifier {
     if (idx < 0) return;
     final nextStar = !savedWorks[idx].starred;
     await _store!.updateWorkMetadata(id, starred: nextStar);
-    if (artwork.id == id) {
+    if (_disposed) return;
+    if (artwork.id == id && artwork.starred != nextStar) {
       artwork.starred = nextStar;
+      _dirtyRevision++;
     }
-    savedWorks = await _store!.listWorks();
+    final works = await _store!.listWorks();
+    if (_disposed) return;
+    savedWorks = works;
     _safeNotify();
   }
 
   Future<void> deleteWork(String id) async {
     if (_store == null) return;
     await _store!.deleteWork(id);
-    savedWorks = await _store!.listWorks();
+    if (_disposed) return;
+    final works = await _store!.listWorks();
+    if (_disposed) return;
+    savedWorks = works;
     _safeNotify();
+  }
+
+  Future<void> _onVisualEdited() {
+    _editRevision++;
+    _dirtyRevision++;
+    hasUnsavedChanges = true;
+    return recomputePreview();
   }
 
   Future<void> recomputePreview() async {
     final seq = ++_renderSeq;
+    final editRevision = _editRevision;
+    final sourceSeq = _sourceSeq;
+    final snapshot = artwork.copy();
     rendering = true;
     _safeNotify();
 
+    final task = _performRender(seq, editRevision, sourceSeq, snapshot);
+    _activeRender = task;
+    _activeRenderRevision = editRevision;
     try {
-      _decodedSource ??= await decodeMobileSourceImage(artwork);
-      if (_disposed || seq != _renderSeq) return;
-
-      final composedImg = composeMobileArtwork(artwork, _decodedSource!);
-      ByteData? bd;
-      try {
-        bd = await composedImg.toByteData(format: ui.ImageByteFormat.rawRgba);
-      } finally {
-        composedImg.dispose();
-      }
-      if (bd == null || _disposed || seq != _renderSeq) return;
-
-      final rawRgba = bd.buffer.asUint8List();
-      final quantized = await compute(_quantizeTask, (
-        rawRgba,
-        artwork.profile,
-        artwork.effectiveDither,
-        artwork.brightness,
-        artwork.contrast,
-        artwork.saturation,
-        artwork.detailBoost,
-      ));
-      if (_disposed || seq != _renderSeq) return;
-
-      composedRgba = rawRgba;
-      previewRgba = quantized;
+      await task;
     } finally {
+      if (identical(_activeRender, task)) {
+        _activeRender = null;
+        _activeRenderRevision = -1;
+      }
       if (seq == _renderSeq) {
         rendering = false;
         _safeNotify();
       }
     }
+  }
+
+  Future<void> _performRender(
+    int seq,
+    int editRevision,
+    int sourceSeq,
+    MobileArtwork snapshot,
+  ) async {
+    final source = await _ensureDecodedSource(sourceSeq, snapshot);
+    if (_disposed ||
+        source == null ||
+        seq != _renderSeq ||
+        sourceSeq != _sourceSeq) {
+      return;
+    }
+
+    final composedImg = composeMobileArtwork(snapshot, source);
+    ByteData? bd;
+    try {
+      bd = await composedImg.toByteData(format: ui.ImageByteFormat.rawRgba);
+    } finally {
+      composedImg.dispose();
+    }
+    if (bd == null ||
+        _disposed ||
+        seq != _renderSeq ||
+        sourceSeq != _sourceSeq) {
+      return;
+    }
+
+    final rawRgba = bd.buffer.asUint8List();
+    final quantized = await _quantizer(
+      rawRgba,
+      snapshot.profile,
+      snapshot.effectiveDither,
+      snapshot.brightness,
+      snapshot.contrast,
+      snapshot.saturation,
+      snapshot.detailBoost,
+    );
+    if (_disposed || seq != _renderSeq || sourceSeq != _sourceSeq) {
+      return;
+    }
+
+    composedRgba = rawRgba;
+    previewRgba = quantized;
+    _renderedProfile = snapshot.profile;
+    _renderedRevision = editRevision;
   }
 
   // Transform & color controls
@@ -480,98 +766,85 @@ class MobileStudioController extends ChangeNotifier {
     artwork.fitMode = mode;
     artwork.zoom = 1.0;
     artwork.pan = Offset.zero;
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> rotateQuarterTurns(int delta) async {
     _pushUndo();
     artwork.rotationTurns = (artwork.rotationTurns + delta) % 4;
     if (artwork.rotationTurns < 0) artwork.rotationTurns += 4;
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setFineAngle(double degrees) async {
     _pushUndo(group: 'angle');
     artwork.angle = degrees.clamp(-45.0, 45.0);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> toggleFlipX() async {
     _pushUndo();
     artwork.flipX = !artwork.flipX;
     artwork.pan = Offset(-artwork.pan.dx, artwork.pan.dy);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> toggleFlipY() async {
     _pushUndo();
     artwork.flipY = !artwork.flipY;
     artwork.pan = Offset(artwork.pan.dx, -artwork.pan.dy);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setZoom(double value) async {
     _pushUndo(group: 'zoom');
     artwork.zoom = value.clamp(0.4, 4.0);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> panBy(Offset canvasDelta) async {
     final src = _decodedSource;
-    if (src == null) return;
+    if (src == null || _decodedSourceSeq != _sourceSeq) return;
     _pushUndo(group: 'pan');
     final srcSize = Size(src.width.toDouble(), src.height.toDouble());
     artwork.movePan(srcSize, artwork.pan + canvasDelta);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> resetTransform() async {
     _pushUndo();
     artwork.resetTransform();
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setBrightness(double value) async {
     _pushUndo(group: 'brightness');
     artwork.brightness = value.clamp(-80.0, 80.0);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setContrast(double value) async {
     _pushUndo(group: 'contrast');
     artwork.contrast = value.clamp(-80.0, 80.0);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setSaturation(double value) async {
     _pushUndo(group: 'saturation');
     artwork.saturation = value.clamp(-80.0, 80.0);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setDetailBoost(bool value) async {
     _pushUndo();
     artwork.detailBoost = value;
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> resetColorAdjustments() async {
     _pushUndo();
     artwork.resetColorAdjustments();
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setDither(Dither next) async {
@@ -579,8 +852,7 @@ class MobileStudioController extends ChangeNotifier {
     _pushUndo();
     artwork.dither = next;
     artwork.ditherEnabled = next != Dither.none;
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setDitherEnabled(bool enabled) async {
@@ -589,23 +861,22 @@ class MobileStudioController extends ChangeNotifier {
     if (enabled && artwork.dither == Dither.none) {
       artwork.dither = Dither.floyd;
     }
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> setDisplayProfile(DisplayProfile profile) async {
     if (artwork.profile == profile) return;
     _pushUndo();
     artwork.switchProfile(profile);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> renameCurrentArtwork(String name) async {
     final trimmed = name.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || trimmed == artwork.name) return;
     _pushUndo();
     artwork.name = trimmed;
+    _dirtyRevision++;
     hasUnsavedChanges = true;
     _safeNotify();
   }
@@ -637,8 +908,7 @@ class MobileStudioController extends ChangeNotifier {
     )..constrain(artwork.canvasSize);
     artwork.layers.add(layer);
     selectedLayerId = layer.id;
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
     return layer;
   }
 
@@ -662,8 +932,7 @@ class MobileStudioController extends ChangeNotifier {
     if (align != null) layer.align = align;
     if (visible != null) layer.visible = visible;
     layer.constrain(artwork.canvasSize);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> moveTextLayer(String id, Offset canvasDelta) async {
@@ -674,8 +943,7 @@ class MobileStudioController extends ChangeNotifier {
     layer.x += canvasDelta.dx;
     layer.y += canvasDelta.dy;
     layer.constrain(artwork.canvasSize);
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   Future<void> deleteTextLayer(String id) async {
@@ -684,8 +952,7 @@ class MobileStudioController extends ChangeNotifier {
     _pushUndo();
     artwork.layers.removeAt(idx);
     if (selectedLayerId == id) selectedLayerId = null;
-    hasUnsavedChanges = true;
-    await recomputePreview();
+    await _onVisualEdited();
   }
 
   // BLE scanning & device connection
@@ -818,6 +1085,21 @@ class MobileStudioController extends ChangeNotifier {
     _safeNotify();
   }
 
+  @visibleForTesting
+  Future<Uint8List> encodeCurrentFrameForPrint() async {
+    final frame = await _ensureLatestFrame();
+    if (frame.profile != DisplayProfile.c4) {
+      throw StateError(
+        '当前预览配置 (${frame.profile.id}) 暂不支持硬件打印，请切换回四色 C4 后再试',
+      );
+    }
+    return encodeJd79668Bwry(
+      frame.rgba,
+      width: frame.profile.width,
+      height: frame.profile.height,
+    );
+  }
+
   // Image transfer
   Future<void> sendToInkFrame() async {
     if (connectedDevice == null) {
@@ -837,18 +1119,7 @@ class MobileStudioController extends ChangeNotifier {
 
     final raw = MobileBleTransport(connectedDevice!.deviceId, isOta: false);
     try {
-      if (previewRgba == null) {
-        await recomputePreview();
-      }
-      final quantized = previewRgba;
-      if (quantized == null) {
-        throw StateError('无法生成预览像素数据');
-      }
-      final encoded = encodeJd79668Bwry(
-        quantized,
-        width: artwork.profile.width,
-        height: artwork.profile.height,
-      );
+      final encoded = await encodeCurrentFrameForPrint();
 
       await raw.prepare();
       final bleImg = BleImageTransport(raw);
@@ -856,8 +1127,8 @@ class MobileStudioController extends ChangeNotifier {
 
       await bleImg.sendFrame(
         encodedBytes: encoded,
-        width: artwork.profile.width,
-        height: artwork.profile.height,
+        width: DisplayProfile.c4.width,
+        height: DisplayProfile.c4.height,
         onProgress: (sent, total) {
           transferProgress = total > 0 ? sent / total : 0;
           transferStatus = '已发送 $sent / $total Bytes';
