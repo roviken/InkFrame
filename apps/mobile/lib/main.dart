@@ -1,9 +1,11 @@
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 // Keep compatibility with Flutter SDKs before Material was split out.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'ble_controller.dart';
+import 'i18n/mobile_language.dart';
 import 'screens/device_ota_screen.dart';
 import 'screens/editor_screen.dart';
 import 'screens/home_works_mine.dart';
@@ -11,6 +13,7 @@ import 'storage/works_store.dart';
 import 'theme.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const InkFrameMobileApp());
 }
 
@@ -28,7 +31,8 @@ class InkFrameMobileApp extends StatefulWidget {
   State<InkFrameMobileApp> createState() => _InkFrameMobileAppState();
 }
 
-class _InkFrameMobileAppState extends State<InkFrameMobileApp> {
+class _InkFrameMobileAppState extends State<InkFrameMobileApp>
+    with WidgetsBindingObserver {
   late final MobileStudioController _ctrl = MobileStudioController(
     persistent: widget.persistent,
     store: widget.store,
@@ -37,15 +41,25 @@ class _InkFrameMobileAppState extends State<InkFrameMobileApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ctrl.addListener(_onUpdate);
+    _ctrl.onSystemLocalesChanged(
+      WidgetsBinding.instance.platformDispatcher.locales,
+    );
     _ctrl.initialize();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ctrl.removeListener(_onUpdate);
     _ctrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    _ctrl.onSystemLocalesChanged(locales);
   }
 
   void _onUpdate() {
@@ -54,9 +68,20 @@ class _InkFrameMobileAppState extends State<InkFrameMobileApp> {
 
   @override
   Widget build(BuildContext context) {
+    final language = _ctrl.resolvedLanguage;
     return MaterialApp(
       title: 'InkFrame',
       debugShowCheckedModeBanner: false,
+      locale: language.locale,
+      supportedLocales: MobileLanguage.supportedLocales,
+      localizationsDelegates: const [
+        // Keep compatibility with Flutter SDKs before Material was split out.
+        // ignore: deprecated_member_use
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        // ignore: deprecated_member_use
+        GlobalCupertinoLocalizations.delegate,
+      ],
       themeMode: _ctrl.darkTheme ? ThemeMode.dark : ThemeMode.light,
       theme: ThemeData(
         scaffoldBackgroundColor: AppTheme.bg,
@@ -97,8 +122,8 @@ class _MobileShellState extends State<MobileShell> {
 
   Future<void> _pickImageAndEdit() async {
     final file = await openFile(acceptedTypeGroups: [
-      const XTypeGroup(
-        label: 'Images',
+      XTypeGroup(
+        label: widget.ctrl.t('Images'),
         extensions: ['png', 'jpg', 'jpeg', 'webp'],
       ),
     ]);
@@ -164,15 +189,18 @@ class _MobileShellState extends State<MobileShell> {
       body: SafeArea(child: pages[_tab]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        backgroundColor: ctrl.darkTheme
-            ? null
-            : Colors.white.withValues(alpha: 0.94),
+        backgroundColor:
+            ctrl.darkTheme ? null : Colors.white.withValues(alpha: 0.94),
         onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: '首页'),
-          NavigationDestination(icon: Icon(Icons.grid_view), label: '作品'),
-          NavigationDestination(icon: Icon(Icons.bluetooth), label: '设备'),
-          NavigationDestination(icon: Icon(Icons.person_outline), label: '我的'),
+        destinations: [
+          NavigationDestination(
+              icon: const Icon(Icons.home_outlined), label: ctrl.t('首页')),
+          NavigationDestination(
+              icon: const Icon(Icons.grid_view), label: ctrl.t('作品')),
+          NavigationDestination(
+              icon: const Icon(Icons.bluetooth), label: ctrl.t('设备')),
+          NavigationDestination(
+              icon: const Icon(Icons.person_outline), label: ctrl.t('我的')),
         ],
       ),
     );

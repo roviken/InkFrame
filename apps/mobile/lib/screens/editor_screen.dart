@@ -108,18 +108,24 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _sendToDevice() async {
     try {
       await widget.ctrl.sendToInkFrame();
-      if (mounted) widget.onToast('墨水屏刷新完成');
+      if (mounted) widget.onToast(widget.ctrl.t('墨水屏刷新完成'));
     } catch (e) {
-      if (mounted) widget.onToast('发送失败: $e');
+      if (mounted) {
+        widget
+            .onToast(widget.ctrl.t('发送失败: {0}', widget.ctrl.localizeError(e)));
+      }
     }
   }
 
   Future<void> _saveWork() async {
     try {
       final entry = await widget.ctrl.saveCurrentWork();
-      if (mounted) widget.onToast('已保存作品「${entry.name}」');
+      if (mounted) widget.onToast(widget.ctrl.t('已保存作品「{0}」', entry.name));
     } catch (e) {
-      if (mounted) widget.onToast('保存失败: $e');
+      if (mounted) {
+        widget
+            .onToast(widget.ctrl.t('保存失败: {0}', widget.ctrl.localizeError(e)));
+      }
     }
   }
 
@@ -135,13 +141,18 @@ class _EditorScreenState extends State<EditorScreen> {
       );
       if (target != null) {
         await File(target.path).writeAsBytes(bytes);
-        if (mounted) widget.onToast('已导出 PNG 到 ${target.path}');
+        if (mounted) {
+          widget.onToast(widget.ctrl.t('已导出 PNG 到 {0}', target.path));
+        }
         return;
       }
       // On mobile targets where save dialog may be cancelled or unsupported,
       // offer saving into works library instead if needed.
     } catch (e) {
-      if (mounted) widget.onToast('导出失败: $e');
+      if (mounted) {
+        widget
+            .onToast(widget.ctrl.t('导出失败: {0}', widget.ctrl.localizeError(e)));
+      }
     }
   }
 
@@ -150,21 +161,21 @@ class _EditorScreenState extends State<EditorScreen> {
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('重命名作品'),
+        title: Text(widget.ctrl.t('重命名作品')),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           maxLength: 32,
-          decoration: const InputDecoration(hintText: '输入作品名称'),
+          decoration: InputDecoration(hintText: widget.ctrl.t('输入作品名称')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+            child: Text(widget.ctrl.t('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('确定'),
+            child: Text(widget.ctrl.t('确定')),
           ),
         ],
       ),
@@ -186,9 +197,10 @@ class _EditorScreenState extends State<EditorScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '选择内置模板',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              Text(
+                widget.ctrl.t('选择内置模板'),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               for (final tpl in mobileTemplates)
@@ -196,17 +208,18 @@ class _EditorScreenState extends State<EditorScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.dashboard_customize_outlined,
                       color: AppTheme.blue),
-                  title: Text(tpl.title,
+                  title: Text(widget.ctrl.t(tpl.title),
                       style: const TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w600)),
-                  subtitle: Text(tpl.subtitle,
+                  subtitle: Text(widget.ctrl.t(tpl.subtitle),
                       style:
                           const TextStyle(fontSize: 12, color: AppTheme.muted)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.pop(ctx);
                     widget.ctrl.loadTemplate(tpl.id);
-                    widget.onToast('已载入模板「${tpl.title}」');
+                    widget.onToast(
+                        widget.ctrl.t('已载入模板「{0}」', widget.ctrl.t(tpl.title)));
                   },
                 ),
             ],
@@ -220,7 +233,8 @@ class _EditorScreenState extends State<EditorScreen> {
     final c = widget.ctrl;
     final textCtrl = TextEditingController(text: existing?.text ?? '');
     var fontSize = existing?.fontSize ?? 28.0;
-    var color = existing?.color ?? c.artwork.profile.colors.ink(c.artwork.profile.colors.darkInk);
+    var color = existing?.color ??
+        c.artwork.profile.colors.ink(c.artwork.profile.colors.darkInk);
     var bold = existing?.bold ?? true;
     var align = existing?.align ?? 1;
     final palette = c.artwork.profile.palette;
@@ -229,7 +243,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: Text(existing == null ? '添加文字图层' : '编辑文字图层'),
+          title: Text(existing == null ? c.t('添加文字图层') : c.t('编辑文字图层')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -240,16 +254,16 @@ class _EditorScreenState extends State<EditorScreen> {
                   autofocus: true,
                   maxLines: 4,
                   maxLength: 120,
-                  decoration: const InputDecoration(
-                    hintText: '输入要在墨水屏显示的文字…',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: c.t('输入要在墨水屏显示的文字…'),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('字号', style: TextStyle(fontSize: 12)),
+                    Text(c.t('字号'), style: const TextStyle(fontSize: 12)),
                     Text('${fontSize.round()} px',
                         style: const TextStyle(
                             fontSize: 12, color: AppTheme.muted)),
@@ -261,7 +275,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   value: fontSize.clamp(14.0, 72.0),
                   onChanged: (v) => setDlgState(() => fontSize = v),
                 ),
-                const Text('墨水颜色', style: TextStyle(fontSize: 12)),
+                Text(c.t('墨水颜色'), style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 10,
@@ -290,7 +304,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 Row(
                   children: [
                     FilterChip(
-                      label: const Text('粗体'),
+                      label: Text(c.t('粗体')),
                       selected: bold,
                       onSelected: (v) => setDlgState(() => bold = v),
                     ),
@@ -298,11 +312,14 @@ class _EditorScreenState extends State<EditorScreen> {
                     SegmentedButton<int>(
                       segments: const [
                         ButtonSegment(
-                            value: 0, icon: Icon(Icons.format_align_left, size: 16)),
+                            value: 0,
+                            icon: Icon(Icons.format_align_left, size: 16)),
                         ButtonSegment(
-                            value: 1, icon: Icon(Icons.format_align_center, size: 16)),
+                            value: 1,
+                            icon: Icon(Icons.format_align_center, size: 16)),
                         ButtonSegment(
-                            value: 2, icon: Icon(Icons.format_align_right, size: 16)),
+                            value: 2,
+                            icon: Icon(Icons.format_align_right, size: 16)),
                       ],
                       selected: {align},
                       onSelectionChanged: (s) =>
@@ -316,14 +333,14 @@ class _EditorScreenState extends State<EditorScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
+              child: Text(c.t('取消')),
             ),
             FilledButton(
               onPressed: () {
                 if (textCtrl.text.trim().isEmpty) return;
                 Navigator.pop(ctx, true);
               },
-              child: const Text('确定'),
+              child: Text(c.t('确定')),
             ),
           ],
         ),
@@ -397,10 +414,11 @@ class _EditorScreenState extends State<EditorScreen> {
               else
                 Container(
                   color: const Color(0xFFFAF4DF),
-                  child: const Center(
+                  child: Center(
                     child: Text(
-                      '正在生成墨水屏预览…',
-                      style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                      widget.ctrl.t('正在生成墨水屏预览…'),
+                      style:
+                          const TextStyle(fontSize: 12, color: AppTheme.muted),
                     ),
                   ),
                 ),
@@ -475,8 +493,9 @@ class _EditorScreenState extends State<EditorScreen> {
           Expanded(
             child: Column(
               children: [
-                const Text('原图合成',
-                    style: TextStyle(fontSize: 10, color: AppTheme.muted)),
+                Text(widget.ctrl.t('原图合成'),
+                    style:
+                        const TextStyle(fontSize: 10, color: AppTheme.muted)),
                 const SizedBox(height: 4),
                 AspectRatio(
                   aspectRatio: canvasSize.aspectRatio,
@@ -492,8 +511,9 @@ class _EditorScreenState extends State<EditorScreen> {
           Expanded(
             child: Column(
               children: [
-                const Text('墨水屏效果',
-                    style: TextStyle(fontSize: 10, color: AppTheme.muted)),
+                Text(widget.ctrl.t('墨水屏效果'),
+                    style:
+                        const TextStyle(fontSize: 10, color: AppTheme.muted)),
                 const SizedBox(height: 4),
                 AspectRatio(
                   aspectRatio: canvasSize.aspectRatio,
@@ -528,7 +548,7 @@ class _EditorScreenState extends State<EditorScreen> {
       child: Column(
         children: [
           _SliderRow(
-            label: '亮度',
+            label: widget.ctrl.t('亮度'),
             valueText: art.brightness.round().toString(),
             min: -80,
             max: 80,
@@ -536,7 +556,7 @@ class _EditorScreenState extends State<EditorScreen> {
             onChanged: c.setBrightness,
           ),
           _SliderRow(
-            label: '对比度',
+            label: widget.ctrl.t('对比度'),
             valueText: art.contrast.round().toString(),
             min: -80,
             max: 80,
@@ -544,7 +564,7 @@ class _EditorScreenState extends State<EditorScreen> {
             onChanged: c.setContrast,
           ),
           _SliderRow(
-            label: '饱和度',
+            label: widget.ctrl.t('饱和度'),
             valueText: art.saturation.round().toString(),
             min: -80,
             max: 80,
@@ -554,9 +574,10 @@ class _EditorScreenState extends State<EditorScreen> {
           const Divider(height: 1, color: Color(0xFFF0F1F5)),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('细节增强', style: TextStyle(fontSize: 12)),
-            subtitle: const Text('锐化边缘纹理，提升抖动后清晰度',
-                style: TextStyle(fontSize: 10, color: AppTheme.muted)),
+            title: Text(widget.ctrl.t('细节增强'),
+                style: const TextStyle(fontSize: 12)),
+            subtitle: Text(widget.ctrl.t('锐化边缘纹理，提升抖动后清晰度'),
+                style: const TextStyle(fontSize: 10, color: AppTheme.muted)),
             value: art.detailBoost,
             onChanged: c.setDetailBoost,
           ),
@@ -565,7 +586,8 @@ class _EditorScreenState extends State<EditorScreen> {
             child: TextButton.icon(
               onPressed: c.resetColorAdjustments,
               icon: const Icon(Icons.refresh, size: 15),
-              label: const Text('重置调色', style: TextStyle(fontSize: 12)),
+              label: Text(widget.ctrl.t('重置调色'),
+                  style: const TextStyle(fontSize: 12)),
             ),
           ),
         ],
@@ -581,15 +603,17 @@ class _EditorScreenState extends State<EditorScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('适配方式',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(widget.ctrl.t('适配方式'),
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             children: [
               for (final mode in MobileFitMode.values)
                 ChoiceChip(
-                  label: Text(mode.label, style: const TextStyle(fontSize: 11)),
+                  label: Text(widget.ctrl.t(mode.label),
+                      style: const TextStyle(fontSize: 11)),
                   selected: art.fitMode == mode,
                   onSelected: (_) => c.setFitMode(mode),
                 ),
@@ -597,7 +621,7 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           const SizedBox(height: 10),
           _SliderRow(
-            label: '缩放',
+            label: widget.ctrl.t('缩放'),
             valueText: '${(art.zoom * 100).round()}%',
             min: 0.4,
             max: 4.0,
@@ -605,7 +629,7 @@ class _EditorScreenState extends State<EditorScreen> {
             onChanged: c.setZoom,
           ),
           _SliderRow(
-            label: '微调旋转',
+            label: widget.ctrl.t('微调旋转'),
             valueText: '${art.angle.round()}°',
             min: -45,
             max: 45,
@@ -620,27 +644,32 @@ class _EditorScreenState extends State<EditorScreen> {
               OutlinedButton.icon(
                 onPressed: () => c.rotateQuarterTurns(-1),
                 icon: const Icon(Icons.rotate_left, size: 16),
-                label: const Text('左转90°', style: TextStyle(fontSize: 11)),
+                label: Text(widget.ctrl.t('左转90°'),
+                    style: const TextStyle(fontSize: 11)),
               ),
               OutlinedButton.icon(
                 onPressed: () => c.rotateQuarterTurns(1),
                 icon: const Icon(Icons.rotate_right, size: 16),
-                label: const Text('右转90°', style: TextStyle(fontSize: 11)),
+                label: Text(widget.ctrl.t('右转90°'),
+                    style: const TextStyle(fontSize: 11)),
               ),
               FilterChip(
-                label: const Text('水平翻转', style: TextStyle(fontSize: 11)),
+                label: Text(widget.ctrl.t('水平翻转'),
+                    style: const TextStyle(fontSize: 11)),
                 selected: art.flipX,
                 onSelected: (_) => c.toggleFlipX(),
               ),
               FilterChip(
-                label: const Text('垂直翻转', style: TextStyle(fontSize: 11)),
+                label: Text(widget.ctrl.t('垂直翻转'),
+                    style: const TextStyle(fontSize: 11)),
                 selected: art.flipY,
                 onSelected: (_) => c.toggleFlipY(),
               ),
               TextButton.icon(
                 onPressed: c.resetTransform,
                 icon: const Icon(Icons.center_focus_strong, size: 16),
-                label: const Text('重置构图', style: TextStyle(fontSize: 11)),
+                label: Text(widget.ctrl.t('重置构图'),
+                    style: const TextStyle(fontSize: 11)),
               ),
             ],
           ),
@@ -660,11 +689,13 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('四色抖动', style: TextStyle(fontSize: 12)),
+            title: Text(widget.ctrl.t('四色抖动'),
+                style: const TextStyle(fontSize: 12)),
             subtitle: Text(
               art.ditherEnabled
-                  ? '当前算法: ${ditherDisplayName(art.dither)}'
-                  : '已关闭抖动，使用最近色直出',
+                  ? widget.ctrl.t(
+                      '当前算法: {0}', widget.ctrl.t(ditherDisplayName(art.dither)))
+                  : widget.ctrl.t('已关闭抖动，使用最近色直出'),
               style: const TextStyle(fontSize: 10, color: AppTheme.muted),
             ),
             value: art.ditherEnabled,
@@ -677,7 +708,7 @@ class _EditorScreenState extends State<EditorScreen> {
             children: [
               for (final d in methods)
                 ChoiceChip(
-                  label: Text(ditherDisplayName(d),
+                  label: Text(widget.ctrl.t(ditherDisplayName(d)),
                       style: const TextStyle(fontSize: 11)),
                   selected: art.effectiveDither == d,
                   onSelected: (_) => c.setDither(d),
@@ -685,8 +716,9 @@ class _EditorScreenState extends State<EditorScreen> {
             ],
           ),
           const Divider(height: 20, color: Color(0xFFF0F1F5)),
-          const Text('屏幕配置（预览）',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(widget.ctrl.t('屏幕配置（预览）'),
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -718,22 +750,24 @@ class _EditorScreenState extends State<EditorScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('文字图层 (${layers.length})',
+              Text(widget.ctrl.t('文字图层 ({0})', layers.length),
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w600)),
               FilledButton.icon(
                 onPressed: () => _openTextLayerDialog(),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('添加文字', style: TextStyle(fontSize: 12)),
+                label: Text(widget.ctrl.t('添加文字'),
+                    style: const TextStyle(fontSize: 12)),
               ),
             ],
           ),
           if (layers.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
               child: Center(
-                child: Text('暂无文字图层，点击上方「添加文字」可在画布中自由拖动排版',
-                    style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+                child: Text(widget.ctrl.t('暂无文字图层，点击上方「添加文字」可在画布中自由拖动排版'),
+                    style:
+                        const TextStyle(fontSize: 11, color: AppTheme.muted)),
               ),
             )
           else
@@ -829,11 +863,13 @@ class _EditorScreenState extends State<EditorScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('图片编辑',
-                            style: TextStyle(
+                        Text(c.t('图片编辑'),
+                            style: const TextStyle(
                                 fontSize: 15, fontWeight: FontWeight.w700)),
                         Text(
-                          '${c.artwork.name}${c.hasUnsavedChanges ? ' · 未保存' : ''}',
+                          c.hasUnsavedChanges
+                              ? c.t('{0} · 未保存', c.artwork.name)
+                              : c.artwork.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -844,17 +880,17 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
                 IconButton(
-                  tooltip: '撤销',
+                  tooltip: c.t('撤销'),
                   onPressed: c.canUndo ? c.undo : null,
                   icon: const Icon(Icons.undo, size: 20),
                 ),
                 IconButton(
-                  tooltip: '重做',
+                  tooltip: c.t('重做'),
                   onPressed: c.canRedo ? c.redo : null,
                   icon: const Icon(Icons.redo, size: 20),
                 ),
                 IconButton(
-                  tooltip: '保存作品',
+                  tooltip: c.t('保存作品'),
                   onPressed: _saveWork,
                   icon: const Icon(Icons.bookmark_add_outlined, size: 20),
                 ),
@@ -868,8 +904,8 @@ class _EditorScreenState extends State<EditorScreen> {
                       gradient: AppTheme.primaryGradient,
                       borderRadius: BorderRadius.circular(18),
                     ),
-                    child: const Text('打印',
-                        style: TextStyle(
+                    child: Text(c.t('打印'),
+                        style: const TextStyle(
                             color: Colors.white,
                             fontSize: 12,
                             fontWeight: FontWeight.w700)),
@@ -878,8 +914,11 @@ class _EditorScreenState extends State<EditorScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 SegmentedButton<_PreviewViewMode>(
                   showSelectedIcon: false,
@@ -887,33 +926,39 @@ class _EditorScreenState extends State<EditorScreen> {
                     visualDensity: VisualDensity.compact,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                         value: _PreviewViewMode.epaper,
-                        label: Text('墨水屏', style: TextStyle(fontSize: 11))),
+                        label: Text(c.t('墨水屏'),
+                            style: const TextStyle(fontSize: 11))),
                     ButtonSegment(
                         value: _PreviewViewMode.original,
-                        label: Text('原图', style: TextStyle(fontSize: 11))),
+                        label: Text(c.t('原图'),
+                            style: const TextStyle(fontSize: 11))),
                     ButtonSegment(
                         value: _PreviewViewMode.compare,
-                        label: Text('对比', style: TextStyle(fontSize: 11))),
+                        label: Text(c.t('对比'),
+                            style: const TextStyle(fontSize: 11))),
                   ],
                   selected: {_viewMode},
                   onSelectionChanged: (v) =>
                       setState(() => _viewMode = v.first),
                 ),
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     TextButton.icon(
                       onPressed: widget.onPickImage,
                       icon: const Icon(Icons.photo_library_outlined, size: 16),
-                      label: const Text('导入', style: TextStyle(fontSize: 12)),
+                      label:
+                          Text(c.t('导入'), style: const TextStyle(fontSize: 12)),
                     ),
                     TextButton.icon(
                       onPressed: _showTemplateSheet,
                       icon: const Icon(Icons.dashboard_customize_outlined,
                           size: 16),
-                      label: const Text('模板', style: TextStyle(fontSize: 12)),
+                      label:
+                          Text(c.t('模板'), style: const TextStyle(fontSize: 12)),
                     ),
                   ],
                 ),
@@ -935,7 +980,7 @@ class _EditorScreenState extends State<EditorScreen> {
               children: [
                 _ToolBtn(
                   icon: Icons.tune,
-                  label: '调色',
+                  label: c.t('调色'),
                   active: _activeTab == _EditorPanelTab.adjust,
                   onTap: () =>
                       setState(() => _activeTab = _EditorPanelTab.adjust),
@@ -943,14 +988,15 @@ class _EditorScreenState extends State<EditorScreen> {
                 const SizedBox(width: 7),
                 _ToolBtn(
                   icon: Icons.crop_rotate,
-                  label: '构图',
+                  label: c.t('构图'),
                   active: _activeTab == _EditorPanelTab.crop,
-                  onTap: () => setState(() => _activeTab = _EditorPanelTab.crop),
+                  onTap: () =>
+                      setState(() => _activeTab = _EditorPanelTab.crop),
                 ),
                 const SizedBox(width: 7),
                 _ToolBtn(
                   icon: Icons.blur_on,
-                  label: '抖动',
+                  label: c.t('抖动'),
                   active: _activeTab == _EditorPanelTab.dither,
                   onTap: () =>
                       setState(() => _activeTab = _EditorPanelTab.dither),
@@ -958,9 +1004,10 @@ class _EditorScreenState extends State<EditorScreen> {
                 const SizedBox(width: 7),
                 _ToolBtn(
                   icon: Icons.text_fields,
-                  label: '文字',
+                  label: c.t('文字'),
                   active: _activeTab == _EditorPanelTab.text,
-                  onTap: () => setState(() => _activeTab = _EditorPanelTab.text),
+                  onTap: () =>
+                      setState(() => _activeTab = _EditorPanelTab.text),
                 ),
               ],
             ),
@@ -973,14 +1020,15 @@ class _EditorScreenState extends State<EditorScreen> {
             },
             const SizedBox(height: 14),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  c.artwork.profile == DisplayProfile.c4
-                      ? '四色墨水屏预览'
-                      : '三色墨水屏预览',
-                  style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w700),
+                Expanded(
+                  child: Text(
+                    c.t(c.artwork.profile == DisplayProfile.c4
+                        ? '四色墨水屏预览'
+                        : '三色墨水屏预览'),
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
                 ),
                 Text(c.artwork.profile.display.resolution,
                     style:
@@ -994,7 +1042,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   if (i > 0) const SizedBox(width: 7),
                   _Swatch(
                     color: Color(inks[i].argb),
-                    label: '${inks[i].label}色',
+                    label: c.t('${inks[i].label}色'),
                     dark: Color(inks[i].argb).computeLuminance() < 0.45,
                   ),
                 ],
@@ -1018,7 +1066,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                         TextButton(
                           onPressed: c.cancelImageSend,
-                          child: const Text('取消发送'),
+                          child: Text(c.t('取消发送')),
                         ),
                       ],
                     ),
@@ -1033,7 +1081,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _saveWork,
                     icon: const Icon(Icons.save_outlined, size: 17),
-                    label: const Text('保存到作品'),
+                    label: Text(c.t('保存到作品')),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
@@ -1047,7 +1095,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _exportPng,
                     icon: const Icon(Icons.download_outlined, size: 17),
-                    label: const Text('导出 PNG'),
+                    label: Text(c.t('导出 PNG')),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
@@ -1060,7 +1108,7 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
             const SizedBox(height: 10),
             gradientButton(
-              label: c.transferring ? '正在发送…' : '发送到 InkFrame →',
+              label: c.transferring ? c.t('正在发送…') : c.t('发送到 InkFrame →'),
               onTap: c.transferring ? null : _sendToDevice,
             ),
           ],
