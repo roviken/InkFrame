@@ -170,6 +170,7 @@ void main() {
   testWidgets('MobileStudioController updates layers, transforms and undo/redo',
       (tester) async {
     final ctrl = MobileStudioController(persistent: false);
+    ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
     addTearDown(ctrl.dispose);
 
     await tester.runAsync(() async {
@@ -220,6 +221,7 @@ void main() {
     }
 
     final ctrl = MobileStudioController(persistent: false);
+    ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
     addTearDown(ctrl.dispose);
 
     await tester.runAsync(() async {
@@ -283,6 +285,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
+    _pinZh(tester);
 
     await tester.pumpWidget(const InkFrameMobileApp(persistent: false));
     await tester.pumpAndSettle();

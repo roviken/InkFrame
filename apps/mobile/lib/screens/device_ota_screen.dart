@@ -55,18 +55,23 @@ class DeviceScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(ctrl.t('设备'),
-                    style: const TextStyle(
-                        fontSize: 22, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 3),
-                Text(ctrl.t('管理你的墨水屏设备'),
-                    style:
-                        const TextStyle(fontSize: 12, color: AppTheme.muted)),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(ctrl.t('设备'),
+                      style: const TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 3),
+                  Text(ctrl.t('管理你的墨水屏设备'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(fontSize: 12, color: AppTheme.muted)),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             IconButton(
               onPressed: ctrl.scanning ? null : ctrl.startScan,
               style: IconButton.styleFrom(
@@ -273,25 +278,34 @@ class OtaScreen extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.chevron_left, size: 28),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(ctrl.t('OTA 升级'),
-                            style: const TextStyle(
-                                fontSize: 20, fontWeight: FontWeight.w800)),
-                        Text(ctrl.t('安全更新你的 InkFrame'),
-                            style: const TextStyle(
-                                fontSize: 11, color: AppTheme.muted)),
-                      ],
-                    ),
-                  ],
+                Expanded(
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.chevron_left, size: 28),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(ctrl.t('OTA 升级'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 20, fontWeight: FontWeight.w800)),
+                            Text(ctrl.t('安全更新你的 InkFrame'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11, color: AppTheme.muted)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 IconButton(
                   onPressed: ctrl.otaBusy ? null : _pickIfw,
                   style: IconButton.styleFrom(

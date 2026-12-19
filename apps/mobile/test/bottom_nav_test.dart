@@ -363,6 +363,10 @@ void main() {
 
   testWidgets('tab stack keeps each page scroll offset when switching',
       (tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 560);
     addTearDown(tester.view.resetDevicePixelRatio);

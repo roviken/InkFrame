@@ -276,6 +276,10 @@ void main() {
 
   testWidgets('EditorScreen ignores out-of-order preview and composed decodes',
       (tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -310,6 +314,7 @@ void main() {
               detailBoost) async =>
           rgba,
     );
+    ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
     addTearDown(ctrl.dispose);
 
     ctrl.previewRgba = previewFrame1;
@@ -606,6 +611,7 @@ void main() {
               detailBoost) async =>
           rgba,
     );
+    ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
     addTearDown(ctrl.dispose);
 
     ctrl.previewRgba = frame1;

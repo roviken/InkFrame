@@ -178,12 +178,17 @@ void main() {
 
   testWidgets('device list count matches displayed InkFrame rows',
       (tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
     final ctrl = MobileStudioController(persistent: false);
+    ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
     addTearDown(ctrl.dispose);
     ctrl.considerScannedDevice(_device(id: 'hp', name: 'AirPods Pro'));
     ctrl.considerScannedDevice(
@@ -214,6 +219,10 @@ void main() {
 
   testWidgets('navigating to Device still works with the filtered list',
       (tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);

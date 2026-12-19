@@ -281,6 +281,7 @@ void main() {
           .setMockMethodCallHandler(testChannel, handler);
 
       final ctrl = MobileStudioController(persistent: false);
+      ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
       addTearDown(ctrl.dispose);
 
       await tester.runAsync(() => ctrl.initialize());
@@ -314,6 +315,10 @@ void main() {
     }
 
     testWidgets('shows saved path toast on Android success', (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       final toasts = await pumpEditorAndTapExport(
         tester,
         platform: TargetPlatform.android,
@@ -324,6 +329,10 @@ void main() {
 
     testWidgets('shows friendly cancel toast on iOS cancellation',
         (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       final toasts = await pumpEditorAndTapExport(
         tester,
         platform: TargetPlatform.iOS,
@@ -334,6 +343,10 @@ void main() {
 
     testWidgets('shows explicit error toast on Android failure',
         (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       final toasts = await pumpEditorAndTapExport(
         tester,
         platform: TargetPlatform.android,

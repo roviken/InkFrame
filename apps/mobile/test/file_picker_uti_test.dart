@@ -309,6 +309,10 @@ void main() {
 
     testWidgets('image picker passes UTIs and handles cancel without navigating',
         (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -343,6 +347,10 @@ void main() {
 
     testWidgets('image picker surfaces error via toast without crashing',
         (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -361,12 +369,17 @@ void main() {
 
     testWidgets('OTA pickers pass UTIs, preserve state on cancel, and load files',
         (tester) async {
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
 
       final ctrl = MobileStudioController(persistent: false);
+      ctrl.onSystemLocalesChanged(const [Locale('zh', 'CN')]);
       addTearDown(ctrl.dispose);
 
       final initialIfw = Uint8List.fromList([1, 2, 3, 4]);
