@@ -151,10 +151,12 @@ final class IfwPackage {
     required this.releaseNotes,
   });
 
-  /// Parse and validate an `.ifw` archive against device constraints and public key.
+  /// Parse and validate an `.ifw` archive against device constraints and an
+  /// optional public key verifier. When [verifier] is omitted, ZIP structure,
+  /// manifest metadata, compatibility, size and SHA-256 are still enforced.
   static IfwPackage parseAndVerify(
     Uint8List ifwBytes, {
-    required EcdsaP256Verifier verifier,
+    EcdsaP256Verifier? verifier,
     String? expectedModel,
     String? expectedHardwareRevision,
     int? maxPartitionBytes,
@@ -219,7 +221,8 @@ final class IfwPackage {
     }
 
     final sigBytes = entries['firmware.sig']!;
-    if (sigBytes.isEmpty || !verifier.verify(fwBytes, sigBytes)) {
+    if (verifier != null &&
+        (sigBytes.isEmpty || !verifier.verify(fwBytes, sigBytes))) {
       throw const IfwValidationException('Firmware signature verification failed');
     }
 

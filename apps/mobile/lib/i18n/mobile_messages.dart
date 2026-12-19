@@ -265,6 +265,18 @@ const mobileMessages = <String, List<String>>{
     'Choose an .ifw package and a .pem public key first',
     '先に .ifw パッケージと .pem 公開鍵を選んでください'
   ],
+  '请先选择 .ifw 升级包': [
+    'Choose an .ifw package first',
+    '先に .ifw パッケージを選んでください'
+  ],
+  '可选（默认免选） ›': [
+    'Optional ›',
+    '任意 ›'
+  ],
+  '校验 .ifw 完整性与兼容性…': [
+    'Checking .ifw integrity and compatibility…',
+    '.ifw の整合性と互換性を確認しています…'
+  ],
   '校验 .ifw 签名与兼容性…': [
     'Verifying .ifw signature and compatibility…',
     '.ifw の署名と互換性を確認しています…'

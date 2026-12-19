@@ -409,17 +409,7 @@ void main() {
       expect(ctrl.otaStatus, 'ready');
       expect(toasts, isEmpty);
 
-      // Cancel PEM picker: state preserved, no toast.
-      fakePlatform.nextFile = null;
-      await tester.tap(find.text('验签公钥 (.pem)'));
-      await tester.pumpAndSettle();
-
-      expect(
-        fakePlatform.lastAcceptedTypeGroups!.single.uniformTypeIdentifiers,
-        orderedEquals(const [InkFrameFileTypes.pemUti]),
-      );
-      expect(ctrl.publicKeyPem, contains('EXISTING'));
-      expect(toasts, isEmpty);
+      expect(find.text('验签公钥 (.pem)'), findsNothing);
 
       // Select valid IFW file.
       final newIfw = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0x00]);
@@ -432,18 +422,6 @@ void main() {
       expect(ctrl.otaProgress, 0);
       expect(ctrl.otaStatus, '');
 
-      // Select valid PEM file.
-      const newPem = '-----BEGIN PUBLIC KEY-----\nNEWKEY\n-----END PUBLIC KEY-----';
-      fakePlatform.nextFile = _MemoryXFile(
-        Uint8List.fromList(newPem.codeUnits),
-        'release.pem',
-      );
-      await tester.tap(find.text('验签公钥 (.pem)'));
-      await tester.pumpAndSettle();
-
-      expect(ctrl.publicKeyPem, newPem);
-      expect(toasts, isEmpty);
-
       // Error path surfaces toast and preserves existing state.
       fakePlatform.nextFile = null;
       fakePlatform.nextError = StateError('boom');
@@ -451,11 +429,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.ifwBytes, newIfw);
       expect(toasts.last, contains('选择固件包失败'));
-
-      await tester.tap(find.text('验签公钥 (.pem)'));
-      await tester.pumpAndSettle();
-      expect(ctrl.publicKeyPem, newPem);
-      expect(toasts.last, contains('选择公钥失败'));
     });
   });
 }

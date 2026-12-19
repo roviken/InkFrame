@@ -250,18 +250,6 @@ class OtaScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _pickPem() async {
-    try {
-      final file = await openFile(acceptedTypeGroups: const [
-        InkFrameFileTypes.pemPublicKey,
-      ]);
-      if (file == null) return;
-      ctrl.setPublicKey(await file.readAsString());
-    } catch (e) {
-      onToast('选择公钥失败: $e');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final dev = ctrl.connectedDevice;
@@ -359,13 +347,6 @@ class OtaScreen extends StatelessWidget {
                           : ctrl.t('{0} ({1} KB)', ctrl.ifwFileName,
                               (ctrl.ifwBytes!.length / 1024).round()),
                       onTap: ctrl.otaBusy ? null : _pickIfw),
-                  const Divider(height: 1, color: Color(0xFFF0F1F5)),
-                  _DevLine(
-                      title: ctrl.t('验签公钥 (.pem)'),
-                      value: ctrl.publicKeyPem == null
-                          ? ctrl.t('点击选择 ›')
-                          : ctrl.t('已加载 ›'),
-                      onTap: ctrl.otaBusy ? null : _pickPem),
                   const Divider(height: 1, color: Color(0xFFF0F1F5)),
                   _DevLine(title: ctrl.t('升级方式'), value: 'BLE OTA'),
                   const Divider(height: 1, color: Color(0xFFF0F1F5)),

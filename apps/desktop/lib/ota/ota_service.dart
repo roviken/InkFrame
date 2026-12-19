@@ -35,11 +35,11 @@ final class OtaProgressState {
 }
 
 class OtaService {
-  final EcdsaP256Verifier verifier;
+  final EcdsaP256Verifier? verifier;
   final OtaDownloader downloader;
 
   OtaService({
-    required this.verifier,
+    this.verifier,
     OtaDownloader? downloader,
   }) : downloader = downloader ?? OtaDownloader();
 
@@ -95,10 +95,12 @@ class OtaService {
     required void Function(OtaProgressState state) onState,
   }) async {
     try {
-      onState(const OtaProgressState(
+      onState(OtaProgressState(
         stage: OtaStage.validating,
         progress: 0.25,
-        message: 'Validating IFW manifest, SHA-256 and signature...',
+        message: verifier != null
+            ? 'Validating IFW manifest, SHA-256 and signature...'
+            : 'Validating IFW manifest and SHA-256...',
       ));
 
       final pkg = IfwPackage.parseAndVerify(

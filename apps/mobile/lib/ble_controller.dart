@@ -1285,20 +1285,24 @@ class MobileStudioController extends ChangeNotifier {
     if (connectedDevice == null) {
       throw StateError(t('请先连接 InkFrame BLE 设备'));
     }
-    if (ifwBytes == null || publicKeyPem == null) {
-      throw StateError(t('请先选择 .ifw 升级包和验签公钥 (.pem)'));
+    if (ifwBytes == null) {
+      throw StateError(t('请先选择 .ifw 升级包'));
     }
     if (otaBusy) return;
 
     otaBusy = true;
     otaProgress = 0;
-    otaStatus = t('校验 .ifw 签名与兼容性…');
+    otaStatus = (publicKeyPem != null && publicKeyPem!.trim().isNotEmpty)
+        ? t('校验 .ifw 签名与兼容性…')
+        : t('校验 .ifw 完整性与兼容性…');
     _safeNotify();
 
     final raw = MobileBleTransport(connectedDevice!.deviceId, isOta: true);
     try {
       final expectedModel = parseAdvertisedModel(connectedDevice) ?? 'C4';
-      final verifier = EcdsaP256Verifier.fromPem(publicKeyPem!);
+      final verifier = (publicKeyPem != null && publicKeyPem!.trim().isNotEmpty)
+          ? EcdsaP256Verifier.fromPem(publicKeyPem!)
+          : null;
       final pkg = IfwPackage.parseAndVerify(
         ifwBytes!,
         verifier: verifier,

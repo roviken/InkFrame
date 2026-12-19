@@ -352,10 +352,6 @@ extension Pages on _StudioState {
   Future<void> runIfwOtaUpgrade({GitHubReleaseInfo? release}) async {
     if (!canUpgrade) return;
     final target = connectedBleDevice!;
-    if (otaPubKeyPem == null || otaPubKeyPem!.isEmpty) {
-      toast(tr('请先选择验签公钥 (.pem)'));
-      return;
-    }
     if (release == null && otaIfwBytes == null) {
       toast(tr('请选择 .ifw 固件包'));
       return;
@@ -363,7 +359,9 @@ extension Pages on _StudioState {
     update(() => upgrading = true);
     final realTransport = RealBleOtaTransport(connectedBleDevice!.deviceId);
     try {
-      final verifier = EcdsaP256Verifier.fromPem(otaPubKeyPem!);
+      final verifier = (otaPubKeyPem != null && otaPubKeyPem!.trim().isNotEmpty)
+          ? EcdsaP256Verifier.fromPem(otaPubKeyPem!)
+          : null;
       final service = OtaService(verifier: verifier);
       final model = advertisedModel(target)!;
 
@@ -459,21 +457,6 @@ extension Pages on _StudioState {
                           otaProgress = 0;
                           otaState = const OtaProgressState();
                         });
-                      }
-                    }),
-          const SizedBox(width: 8),
-          button(
-              otaPubKeyPem == null ? tr('选择公钥 (.pem)') : tr('已加载公钥'),
-              busy
-                  ? null
-                  : () async {
-                      final keyFile = await openFile(acceptedTypeGroups: [
-                        XTypeGroup(label: 'PEM Public Key', extensions: ['pem'])
-                      ]);
-                      if (keyFile != null && mounted) {
-                        final pem = await keyFile.readAsString();
-                        if (!mounted) return;
-                        update(() => otaPubKeyPem = pem);
                       }
                     }),
         ]),
