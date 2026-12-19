@@ -11,6 +11,13 @@ import 'package:inkframe_mobile/main.dart';
 import 'package:inkframe_mobile/models/artwork.dart';
 import 'package:inkframe_mobile/storage/works_store.dart';
 
+void _pinZh(WidgetTester tester) {
+  tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+  tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+  addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+  addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+}
+
 void main() {
   testWidgets('navigates Home, Works, Device, Mine, Editor and OTA screens',
       (tester) async {
@@ -18,8 +25,10 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
+    _pinZh(tester);
 
     await tester.pumpWidget(const InkFrameMobileApp(persistent: false));
+    await tester.pumpAndSettle();
     expect(find.text('InkFrame'), findsOneWidget);
     expect(find.text('让灵感，停留在纸上。'), findsOneWidget);
     expect(find.text('选择图片'), findsOneWidget);
@@ -61,8 +70,10 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
+    _pinZh(tester);
 
     await tester.pumpWidget(const InkFrameMobileApp(persistent: false));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('四色预览'));
     await tester.pumpAndSettle();
 

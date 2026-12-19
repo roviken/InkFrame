@@ -42,11 +42,13 @@ class MobileSettings {
   final bool autoConnect;
   final String? lastDeviceId;
   final bool darkTheme;
+  final String language;
 
   const MobileSettings({
     this.autoConnect = true,
     this.lastDeviceId,
     this.darkTheme = false,
+    this.language = 'system',
   });
 
   MobileSettings copyWith({
@@ -54,24 +56,28 @@ class MobileSettings {
     String? lastDeviceId,
     bool clearLastDevice = false,
     bool? darkTheme,
+    String? language,
   }) =>
       MobileSettings(
         autoConnect: autoConnect ?? this.autoConnect,
         lastDeviceId:
             clearLastDevice ? null : (lastDeviceId ?? this.lastDeviceId),
         darkTheme: darkTheme ?? this.darkTheme,
+        language: language ?? this.language,
       );
 
   Map<String, dynamic> toJson() => {
         'autoConnect': autoConnect,
         'lastDeviceId': lastDeviceId,
         'darkTheme': darkTheme,
+        'language': language,
       };
 
   factory MobileSettings.fromJson(Map<String, dynamic> json) => MobileSettings(
         autoConnect: json['autoConnect'] as bool? ?? true,
         lastDeviceId: json['lastDeviceId'] as String?,
         darkTheme: json['darkTheme'] as bool? ?? false,
+        language: json['language'] as String? ?? 'system',
       );
 }
 

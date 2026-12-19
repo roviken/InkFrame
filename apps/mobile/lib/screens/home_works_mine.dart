@@ -3,6 +3,8 @@
 import 'package:flutter/material.dart';
 
 import '../ble_controller.dart';
+import '../i18n/language_picker.dart';
+import '../i18n/mobile_language.dart';
 import '../models/artwork.dart';
 import '../storage/works_store.dart';
 import '../theme.dart';
@@ -22,19 +24,19 @@ Future<void> showTemplatePickerSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '选择创作模板',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Text(
+              ctrl.t('选择创作模板'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             for (final tpl in mobileTemplates)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: _SampleThumb(index: tpl.id, height: 42, width: 56),
-                title: Text(tpl.title,
+                title: Text(ctrl.t(tpl.title),
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w600)),
-                subtitle: Text(tpl.subtitle,
+                subtitle: Text(ctrl.t(tpl.subtitle),
                     style:
                         const TextStyle(fontSize: 12, color: AppTheme.muted)),
                 trailing: const Icon(Icons.chevron_right),
@@ -79,15 +81,21 @@ class HomeScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('InkFrame',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                SizedBox(height: 3),
-                Text('让灵感，停留在纸上。',
-                    style: TextStyle(fontSize: 12, color: AppTheme.muted)),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('InkFrame',
+                      style:
+                          TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 3),
+                  Text(ctrl.t('让灵感，停留在纸上。'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(fontSize: 12, color: AppTheme.muted)),
+                ],
+              ),
             ),
             IconButton(
               onPressed: () => onNavigateTab(3),
@@ -117,10 +125,13 @@ class HomeScreen extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          dev != null ? '● 已连接' : '○ 未连接',
+                          dev != null
+                              ? '● ${ctrl.t('已连接')}'
+                              : '○ ${ctrl.t('未连接')}',
                           style: TextStyle(
                             fontSize: 11,
-                            color: dev != null ? AppTheme.green : AppTheme.muted,
+                            color:
+                                dev != null ? AppTheme.green : AppTheme.muted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -152,7 +163,7 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _ActionTile(
                 icon: Icons.photo_library_outlined,
-                label: '选择图片',
+                label: ctrl.t('选择图片'),
                 primary: true,
                 onTap: onPickImage,
               ),
@@ -161,7 +172,7 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _ActionTile(
                 icon: Icons.camera_alt_outlined,
-                label: '新建画布',
+                label: ctrl.t('新建画布'),
                 onTap: () async {
                   await ctrl.loadTemplate(-1);
                   onOpenEditor();
@@ -176,7 +187,7 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _ActionTile(
                 icon: Icons.grid_view_rounded,
-                label: '作品',
+                label: ctrl.t('作品'),
                 onTap: () => onNavigateTab(1),
               ),
             ),
@@ -184,15 +195,16 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _ActionTile(
                 icon: Icons.dashboard_customize_outlined,
-                label: '模板',
-                onTap: () => showTemplatePickerSheet(context, ctrl, onOpenEditor),
+                label: ctrl.t('模板'),
+                onTap: () =>
+                    showTemplatePickerSheet(context, ctrl, onOpenEditor),
               ),
             ),
             const SizedBox(width: 9),
             Expanded(
               child: _ActionTile(
                 icon: Icons.palette_outlined,
-                label: '四色预览',
+                label: ctrl.t('四色预览'),
                 onTap: onOpenEditor,
               ),
             ),
@@ -202,13 +214,13 @@ class HomeScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(recentWorks.isNotEmpty ? '最近作品' : '精选模板',
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700)),
+            Text(ctrl.t(recentWorks.isNotEmpty ? '最近作品' : '精选模板'),
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             GestureDetector(
               onTap: () => onNavigateTab(1),
-              child: const Text('查看全部 ›',
-                  style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+              child: Text(ctrl.t('查看全部 ›'),
+                  style: const TextStyle(fontSize: 11, color: AppTheme.muted)),
             ),
           ],
         ),
@@ -227,7 +239,7 @@ class HomeScreen extends StatelessWidget {
                         await ctrl.loadSavedWork(work);
                         onOpenEditor();
                       } catch (e) {
-                        onToast('打开作品失败: $e');
+                        onToast(ctrl.t('打开作品失败: {0}', ctrl.localizeError(e)));
                       }
                     },
                     child: _WorkThumbCard(entry: work, height: 84),
@@ -254,7 +266,7 @@ class HomeScreen extends StatelessWidget {
                         _SampleThumb(index: i, height: 76),
                         const SizedBox(height: 4),
                         Text(
-                          tpl.title,
+                          ctrl.t(tpl.title),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
@@ -272,8 +284,9 @@ class HomeScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('快速信息',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            Text(ctrl.t('快速信息'),
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             Text('${profile.display.inches}″ · ${profile.display.resolution}',
                 style: const TextStyle(fontSize: 11, color: AppTheme.muted)),
           ],
@@ -284,13 +297,16 @@ class HomeScreen extends StatelessWidget {
           child: Column(
             children: [
               _InfoLine(
-                title: '当前屏幕',
-                value: '${profile.colors.palette.length}色 ${profile.colors.id}',
+                title: ctrl.t('当前屏幕'),
+                value: ctrl.t('{0}色 {1}', profile.colors.palette.length,
+                    profile.colors.id),
               ),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _InfoLine(
-                title: '连接方式',
-                value: dev != null ? '已连接 ${dev.name ?? dev.deviceId}' : 'Bluetooth LE',
+                title: ctrl.t('连接方式'),
+                value: dev != null
+                    ? ctrl.t('已连接 {0}', dev.name ?? dev.deviceId)
+                    : 'Bluetooth LE',
               ),
             ],
           ),
@@ -327,26 +343,27 @@ class _WorksScreenState extends State<WorksScreen> {
     final nextName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('重命名作品'),
+        title: Text(widget.ctrl.t('重命名作品')),
         content: TextField(
           controller: textCtrl,
           autofocus: true,
           maxLength: 32,
-          decoration: const InputDecoration(hintText: '输入作品名称'),
+          decoration: InputDecoration(hintText: widget.ctrl.t('输入作品名称')),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(widget.ctrl.t('取消'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, textCtrl.text.trim()),
-              child: const Text('确定')),
+              child: Text(widget.ctrl.t('确定'))),
         ],
       ),
     );
     textCtrl.dispose();
     if (nextName != null && nextName.isNotEmpty) {
       await widget.ctrl.renameWork(work.id, nextName);
-      widget.onToast('已重命名为「$nextName」');
+      widget.onToast(widget.ctrl.t('已重命名为「{0}」', nextName));
     }
   }
 
@@ -354,21 +371,21 @@ class _WorksScreenState extends State<WorksScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('删除作品'),
-        content: Text('确定删除「${work.name}」吗？此操作无法撤销。'),
+        title: Text(widget.ctrl.t('删除作品')),
+        content: Text(widget.ctrl.t('确定删除「{0}」吗？此操作无法撤销。', work.name)),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+              child: Text(widget.ctrl.t('取消'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除')),
+              child: Text(widget.ctrl.t('删除'))),
         ],
       ),
     );
     if (confirmed == true) {
       await widget.ctrl.deleteWork(work.id);
-      widget.onToast('已删除「${work.name}」');
+      widget.onToast(widget.ctrl.t('已删除「{0}」', work.name));
     }
   }
 
@@ -393,14 +410,14 @@ class _WorksScreenState extends State<WorksScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('我的作品',
-                    style:
-                        TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                Text(widget.ctrl.t('我的作品'),
+                    style: const TextStyle(
+                        fontSize: 22, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
                 Text(
                   allWorks.isEmpty
-                      ? '保存的墨水屏创作'
-                      : '共 ${allWorks.length} 件已保存作品',
+                      ? widget.ctrl.t('保存的墨水屏创作')
+                      : widget.ctrl.t('共 {0} 件已保存作品', allWorks.length),
                   style: const TextStyle(fontSize: 12, color: AppTheme.muted),
                 ),
               ],
@@ -408,8 +425,8 @@ class _WorksScreenState extends State<WorksScreen> {
             Row(
               children: [
                 IconButton(
-                  onPressed: () =>
-                      showTemplatePickerSheet(context, widget.ctrl, widget.onOpenEditor),
+                  onPressed: () => showTemplatePickerSheet(
+                      context, widget.ctrl, widget.onOpenEditor),
                   style: IconButton.styleFrom(
                     backgroundColor: const Color(0xFFF0F2F9),
                   ),
@@ -436,7 +453,7 @@ class _WorksScreenState extends State<WorksScreen> {
                 child: TextField(
                   onChanged: (v) => setState(() => _query = v.trim()),
                   decoration: InputDecoration(
-                    hintText: '搜索作品名称…',
+                    hintText: widget.ctrl.t('搜索作品名称…'),
                     prefixIcon: const Icon(Icons.search, size: 18),
                     isDense: true,
                     filled: true,
@@ -450,7 +467,8 @@ class _WorksScreenState extends State<WorksScreen> {
               ),
               const SizedBox(width: 8),
               FilterChip(
-                label: const Text('星标', style: TextStyle(fontSize: 12)),
+                label: Text(widget.ctrl.t('星标'),
+                    style: const TextStyle(fontSize: 12)),
                 selected: _starredOnly,
                 onSelected: (v) => setState(() => _starredOnly = v),
               ),
@@ -466,15 +484,15 @@ class _WorksScreenState extends State<WorksScreen> {
                     size: 36, color: AppTheme.muted),
                 const SizedBox(height: 8),
                 Text(
-                  allWorks.isEmpty ? '还没有保存的作品' : '没有匹配的作品',
+                  widget.ctrl.t(allWorks.isEmpty ? '还没有保存的作品' : '没有匹配的作品'),
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  '导入图片或在模板基础上创作后点击「保存到作品」即可管理',
+                Text(
+                  widget.ctrl.t('导入图片或在模板基础上创作后点击「保存到作品」即可管理'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                  style: const TextStyle(fontSize: 12, color: AppTheme.muted),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -482,7 +500,7 @@ class _WorksScreenState extends State<WorksScreen> {
                   children: [
                     for (final tpl in mobileTemplates)
                       ActionChip(
-                        label: Text(tpl.title,
+                        label: Text(widget.ctrl.t(tpl.title),
                             style: const TextStyle(fontSize: 11)),
                         onPressed: () async {
                           await widget.ctrl.loadTemplate(tpl.id);
@@ -514,7 +532,8 @@ class _WorksScreenState extends State<WorksScreen> {
                     await widget.ctrl.loadSavedWork(work);
                     widget.onOpenEditor();
                   } catch (e) {
-                    widget.onToast('打开失败: $e');
+                    widget.onToast(widget.ctrl
+                        .t('打开失败: {0}', widget.ctrl.localizeError(e)));
                   }
                 },
                 child: Column(
@@ -565,11 +584,13 @@ class _WorksScreenState extends State<WorksScreen> {
                                 _deleteWork(work);
                             }
                           },
-                          itemBuilder: (_) => const [
+                          itemBuilder: (_) => [
                             PopupMenuItem(
-                                value: 'rename', child: Text('重命名')),
+                                value: 'rename',
+                                child: Text(widget.ctrl.t('重命名'))),
                             PopupMenuItem(
-                                value: 'delete', child: Text('删除')),
+                                value: 'delete',
+                                child: Text(widget.ctrl.t('删除'))),
                           ],
                         ),
                       ],
@@ -580,7 +601,8 @@ class _WorksScreenState extends State<WorksScreen> {
             },
           ),
         const SizedBox(height: 14),
-        gradientButton(label: '＋ 导入新图片', onTap: widget.onPickImage),
+        gradientButton(
+            label: widget.ctrl.t('＋ 导入新图片'), onTap: widget.onPickImage),
       ],
     );
   }
@@ -604,20 +626,17 @@ class MineScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('使用帮助'),
-        content: const SingleChildScrollView(
+        title: Text(ctrl.t('使用帮助')),
+        content: SingleChildScrollView(
           child: Text(
-            '1. 创作与调色：导入 PNG/JPG/WebP 或选用内置模板，支持适配裁剪、旋转翻转、亮度/对比度/饱和度、细节增强与多算法抖动。\n\n'
-            '2. 文字图层：在编辑页「文字」面板添加文字，可在画布上直接拖动位置，双击文字即可修改字号、颜色与对齐方式。\n\n'
-            '3. 保存与打印：可随时保存作品到本地作品库或导出 PNG，连接 InkFrame 设备后点击「打印」即可通过 BLE 传输刷新。\n\n'
-            '4. 固件升级：在「设备 → 固件更新」选择签名 .ifw 升级包和公钥 .pem 进行安全双分区 OTA。',
-            style: TextStyle(fontSize: 13, height: 1.5),
+            ctrl.t('帮助正文'),
+            style: const TextStyle(fontSize: 13, height: 1.5),
           ),
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
+            child: Text(ctrl.t('知道了')),
           ),
         ],
       ),
@@ -628,34 +647,45 @@ class MineScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('关于 InkFrame Mobile'),
-        content: const Text(
-          'InkFrame Studio Mobile v1.2.0\n'
-          '跨平台电子纸创作、BLE 图像传输与安全 OTA 客户端。\n\n'
-          '支持 400×300 四色（JD79668）及三色预览引擎，遵循 MIT 开源协议。',
-          style: TextStyle(fontSize: 13, height: 1.5),
+        title: Text(ctrl.t('关于 InkFrame Mobile')),
+        content: Text(
+          ctrl.t('关于正文'),
+          style: const TextStyle(fontSize: 13, height: 1.5),
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
+            child: Text(ctrl.t('关闭')),
           ),
         ],
       ),
     );
   }
 
+  Future<void> _pickLanguage(BuildContext context) async {
+    await showMobileLanguagePicker(
+      context: context,
+      currentPreference: ctrl.languagePreference,
+      ui: ctrl.resolvedLanguage,
+      onSelected: (value) => ctrl.setLanguage(value),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final devName = ctrl.connectedDevice?.name ?? 'InkFrame C4';
+    final languageLabel = mobileLanguagePreferenceLabel(
+      MobileLanguagePreference.parse(ctrl.languagePreference),
+      ctrl.resolvedLanguage,
+    );
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
-        const Text('我的',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+        Text(ctrl.t('我的'),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 3),
-        const Text('InkFrame 创作空间',
-            style: TextStyle(fontSize: 12, color: AppTheme.muted)),
+        Text(ctrl.t('InkFrame 创作空间'),
+            style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
         const SizedBox(height: 16),
         mobileCard(
           child: Row(
@@ -679,12 +709,17 @@ class MineScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('InkFrame 用户',
-                        style: TextStyle(
+                    Text(ctrl.t('InkFrame 用户'),
+                        style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     Text(
-                      '已保存 ${ctrl.savedWorks.length} 件作品 · ${ctrl.connectedDevice != null ? "设备已连接" : "未连接设备"}',
+                      ctrl.t(
+                        ctrl.connectedDevice != null
+                            ? '已保存 {0} 件作品 · 设备已连接'
+                            : '已保存 {0} 件作品 · 未连接设备',
+                        ctrl.savedWorks.length,
+                      ),
                       style:
                           const TextStyle(fontSize: 11, color: AppTheme.muted),
                     ),
@@ -701,20 +736,23 @@ class MineScreen extends StatelessWidget {
           child: Column(
             children: [
               _InfoLine(
-                  title: '我的设备',
+                  title: ctrl.t('我的设备'),
                   value: '$devName ›',
                   onTap: () => onNavigateTab(2)),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _InfoLine(
-                  title: '我的作品',
-                  value: '${ctrl.savedWorks.length} 件作品 ›',
+                  title: ctrl.t('我的作品'),
+                  value: ctrl.t('{0} 件作品 ›', ctrl.savedWorks.length),
                   onTap: () => onNavigateTab(1)),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
-              _InfoLine(title: '固件升级', value: 'OTA 管理 ›', onTap: onOpenOta),
+              _InfoLine(
+                  title: ctrl.t('固件升级'),
+                  value: ctrl.t('OTA 管理 ›'),
+                  onTap: onOpenOta),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _InfoLine(
-                  title: '使用帮助',
-                  value: '查看 ›',
+                  title: ctrl.t('使用帮助'),
+                  value: ctrl.t('查看 ›'),
                   onTap: () => _showHelpDialog(context)),
             ],
           ),
@@ -725,19 +763,20 @@ class MineScreen extends StatelessWidget {
           child: Column(
             children: [
               _InfoLine(
-                title: '深色外观',
-                value: ctrl.darkTheme ? '已开启 ›' : '浅色 ›',
+                title: ctrl.t('深色外观'),
+                value: ctrl.darkTheme ? ctrl.t('已开启 ›') : ctrl.t('浅色 ›'),
                 onTap: () => ctrl.setDarkTheme(!ctrl.darkTheme),
               ),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _InfoLine(
-                title: '语言',
-                value: '简体中文',
-                onTap: () => onToast('当前语言：简体中文'),
+                key: const ValueKey('language-picker'),
+                title: ctrl.t('语言'),
+                value: '$languageLabel ›',
+                onTap: () => _pickLanguage(context),
               ),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _InfoLine(
-                title: '关于 InkFrame',
+                title: ctrl.t('关于 InkFrame'),
                 value: 'v1.2.0 ›',
                 onTap: () => _showAboutDialog(context),
               ),
@@ -826,6 +865,9 @@ class _ActionTile extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -872,7 +914,8 @@ class _InfoLine extends StatelessWidget {
   final String title;
   final String value;
   final VoidCallback? onTap;
-  const _InfoLine({required this.title, required this.value, this.onTap});
+  const _InfoLine(
+      {super.key, required this.title, required this.value, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -881,11 +924,17 @@ class _InfoLine extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 11),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(title, style: const TextStyle(fontSize: 12)),
-            Text(value,
-                style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+            Expanded(
+              child: Text(title, style: const TextStyle(fontSize: 12)),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(value,
+                  textAlign: TextAlign.right,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
+            ),
           ],
         ),
       ),

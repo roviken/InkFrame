@@ -11,6 +11,7 @@ import 'package:inkframe_engine/inkframe_engine.dart';
 import 'package:ota_package/ota_package.dart';
 import 'package:universal_ble/universal_ble.dart';
 
+import 'i18n/mobile_language.dart';
 import 'models/artwork.dart';
 import 'storage/works_store.dart';
 
@@ -208,7 +209,8 @@ class _OtaAdapter implements OtaTransport {
   Stream<OtaCtrlFrame> get controlStream => inner.otaControlStream;
 
   @override
-  Future<void> sendControl(Uint8List frameBytes) => inner.sendControl(frameBytes);
+  Future<void> sendControl(Uint8List frameBytes) =>
+      inner.sendControl(frameBytes);
 
   @override
   Future<void> sendData(Uint8List frameBytes) => inner.sendData(frameBytes);
@@ -227,6 +229,7 @@ class MobileStudioController extends ChangeNotifier {
   bool scanning = false;
   bool connecting = false;
   MobileSettings settings = const MobileSettings();
+  List<Locale> systemLocales = ui.PlatformDispatcher.instance.locales;
   StreamSubscription<bool>? _connSub;
 
   // Editor state
@@ -290,6 +293,21 @@ class MobileStudioController extends ChangeNotifier {
 
   bool get autoConnect => settings.autoConnect;
   bool get darkTheme => settings.darkTheme;
+  String get languagePreference =>
+      MobileLanguagePreference.parse(settings.language).storageValue;
+  MobileLanguage get resolvedLanguage =>
+      MobileLanguage.resolve(settings.language, systemLocales);
+  String t(String key, [Object? first, Object? second]) =>
+      resolvedLanguage.text(key, first, second);
+  String localizeError(Object error) {
+    var message = error.toString();
+    const prefix = 'Bad state: ';
+    if (message.startsWith(prefix)) {
+      message = message.substring(prefix.length);
+    }
+    return t(message);
+  }
+
   Dither get dither => artwork.dither;
   double get contrast => artwork.contrast;
   bool get detailBoost => artwork.detailBoost;
@@ -532,9 +550,7 @@ class MobileStudioController extends ChangeNotifier {
     _loadSeq++;
     _markSourceChanged();
     artwork = MobileArtwork(
-      name: (name != null && name.trim().isNotEmpty)
-          ? name.trim()
-          : '照片创作',
+      name: (name != null && name.trim().isNotEmpty) ? name.trim() : t('照片创作'),
       profile: artwork.profile,
       dither: artwork.dither,
       ditherEnabled: artwork.ditherEnabled,
@@ -556,7 +572,7 @@ class MobileStudioController extends ChangeNotifier {
     _markSourceChanged();
     if (templateId < 0) {
       artwork = MobileArtwork(
-        name: '空白画布',
+        name: t('空白画布'),
         profile: artwork.profile,
         dither: artwork.dither,
         ditherEnabled: artwork.ditherEnabled,
@@ -574,7 +590,7 @@ class MobileStudioController extends ChangeNotifier {
         orElse: () => mobileTemplates.first,
       );
       artwork = MobileArtwork(
-        name: spec.title,
+        name: t(spec.title),
         profile: artwork.profile,
         dither: artwork.dither,
         ditherEnabled: artwork.ditherEnabled,
@@ -599,7 +615,7 @@ class MobileStudioController extends ChangeNotifier {
     final loaded = await _store!.loadWork(entry.id);
     if (_disposed || loadSeq != _loadSeq) return;
     if (loaded == null) {
-      throw StateError('作品文件不存在或已损坏');
+      throw StateError(t('作品文件不存在或已损坏'));
     }
     _undoStack.clear();
     _redoStack.clear();
@@ -645,7 +661,7 @@ class MobileStudioController extends ChangeNotifier {
     final img = await rgbaToUiImage(rgba, profile.width, profile.height);
     try {
       final bd = await img.toByteData(format: ui.ImageByteFormat.png);
-      if (bd == null) throw StateError('PNG 编码失败');
+      if (bd == null) throw StateError(t('PNG 编码失败'));
       return bd.buffer.asUint8List();
     } finally {
       img.dispose();
@@ -1149,6 +1165,32 @@ class MobileStudioController extends ChangeNotifier {
     _safeNotify();
   }
 
+  Future<void> setLanguage(String value) async {
+    final next = MobileLanguagePreference.parse(value).storageValue;
+    await _updateSettings(settings.copyWith(language: next));
+    _safeNotify();
+  }
+
+  void onSystemLocalesChanged(List<Locale>? locales) {
+    final next = (locales == null || locales.isEmpty)
+        ? ui.PlatformDispatcher.instance.locales
+        : List<Locale>.from(locales);
+    if (_sameLocales(systemLocales, next)) return;
+    systemLocales = next;
+    if (MobileLanguagePreference.parse(settings.language) ==
+        MobileLanguagePreference.system) {
+      _safeNotify();
+    }
+  }
+
+  static bool _sameLocales(List<Locale> a, List<Locale> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   Future<void> forgetSavedDevice() async {
     if (connectedDevice != null) {
       await toggleConnect(connectedDevice!);
@@ -1175,18 +1217,18 @@ class MobileStudioController extends ChangeNotifier {
   // Image transfer
   Future<void> sendToInkFrame() async {
     if (connectedDevice == null) {
-      throw StateError('请先在设备页连接 InkFrame BLE 设备');
+      throw StateError(t('请先在设备页连接 InkFrame BLE 设备'));
     }
     if (artwork.profile != DisplayProfile.c4) {
       throw StateError(
-        '当前预览配置 (${artwork.profile.id}) 暂不支持硬件打印，请切换回四色 C4 后再试',
+        t('当前预览配置 ({0}) 暂不支持硬件打印，请切换回四色 C4 后再试', artwork.profile.id),
       );
     }
     if (transferring) return;
 
     transferring = true;
     transferProgress = 0;
-    transferStatus = '正在生成并编码四色图像…';
+    transferStatus = t('正在生成并编码四色图像…');
     _safeNotify();
 
     final raw = MobileBleTransport(connectedDevice!.deviceId, isOta: false);
@@ -1203,16 +1245,16 @@ class MobileStudioController extends ChangeNotifier {
         height: DisplayProfile.c4.height,
         onProgress: (sent, total) {
           transferProgress = total > 0 ? sent / total : 0;
-          transferStatus = '已发送 $sent / $total Bytes';
+          transferStatus = t('已发送 {0} / {1} Bytes', sent, total);
           _safeNotify();
         },
         onRefreshing: () {
           transferProgress = 1.0;
-          transferStatus = '传输完成，正在刷新墨水屏…';
+          transferStatus = t('传输完成，正在刷新墨水屏…');
           _safeNotify();
         },
       );
-      transferStatus = '墨水屏刷新完成';
+      transferStatus = t('墨水屏刷新完成');
     } finally {
       _activeImgTransport = null;
       transferring = false;
@@ -1241,16 +1283,16 @@ class MobileStudioController extends ChangeNotifier {
 
   Future<void> startOtaUpgrade() async {
     if (connectedDevice == null) {
-      throw StateError('请先连接 InkFrame BLE 设备');
+      throw StateError(t('请先连接 InkFrame BLE 设备'));
     }
     if (ifwBytes == null || publicKeyPem == null) {
-      throw StateError('请先选择 .ifw 升级包和验签公钥 (.pem)');
+      throw StateError(t('请先选择 .ifw 升级包和验签公钥 (.pem)'));
     }
     if (otaBusy) return;
 
     otaBusy = true;
     otaProgress = 0;
-    otaStatus = '校验 .ifw 签名与兼容性…';
+    otaStatus = t('校验 .ifw 签名与兼容性…');
     _safeNotify();
 
     final raw = MobileBleTransport(connectedDevice!.deviceId, isOta: true);
@@ -1280,16 +1322,16 @@ class MobileStudioController extends ChangeNotifier {
         session: session,
         onProgress: (sent, total) {
           otaProgress = total > 0 ? sent / total : 0;
-          otaStatus = 'BLE OTA 传输中 ($sent / $total B)';
+          otaStatus = t('BLE OTA 传输中 ({0} / {1} B)', sent, total);
           _safeNotify();
         },
       );
 
-      otaStatus = '设备端校验并切换启动分区…';
+      otaStatus = t('设备端校验并切换启动分区…');
       _safeNotify();
       await bleOta.verifyAndCommit();
       otaProgress = 1.0;
-      otaStatus = '升级至 v${pkg.manifest.firmwareVersion} 成功，设备即将重启';
+      otaStatus = t('升级至 v{0} 成功，设备即将重启', pkg.manifest.firmwareVersion);
     } finally {
       _activeOtaTransport = null;
       otaBusy = false;
