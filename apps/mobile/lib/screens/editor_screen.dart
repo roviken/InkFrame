@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 // Keep compatibility with Flutter SDKs before Material was split out.
 // ignore: deprecated_member_use
@@ -11,6 +9,7 @@ import 'package:inkframe_engine/inkframe_engine.dart';
 
 import '../ble_controller.dart';
 import '../models/artwork.dart';
+import '../storage/png_exporter.dart';
 import '../theme.dart';
 
 enum _EditorPanelTab { adjust, crop, dither, text }
@@ -24,6 +23,7 @@ class EditorScreen extends StatefulWidget {
   @visibleForTesting
   final Future<ui.Image> Function(Uint8List rgba, int width, int height)?
       rgbaDecoder;
+  final PngExporter? exporter;
 
   const EditorScreen({
     super.key,
@@ -31,6 +31,7 @@ class EditorScreen extends StatefulWidget {
     required this.onPickImage,
     required this.onToast,
     this.rgbaDecoder,
+    this.exporter,
   });
 
   @override
@@ -47,6 +48,7 @@ class _EditorScreenState extends State<EditorScreen> {
   _EditorPanelTab _activeTab = _EditorPanelTab.adjust;
   _PreviewViewMode _viewMode = _PreviewViewMode.epaper;
   String? _draggingLayerId;
+  bool _exportingPng = false;
 
   @override
   void initState() {
@@ -205,24 +207,30 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _exportPng() async {
+    if (_exportingPng) return;
+    setState(() => _exportingPng = true);
     try {
       final bytes = await widget.ctrl.exportPreviewPngBytes();
-      final suggested = '${widget.ctrl.artwork.name}.png';
-      final target = await getSaveLocation(
-        suggestedName: suggested,
-        acceptedTypeGroups: const [
-          XTypeGroup(label: 'PNG', extensions: ['png']),
-        ],
+      final exporter = widget.exporter ?? const PngExporter();
+      final result = await exporter.exportPng(
+        bytes: bytes,
+        suggestedName: widget.ctrl.artwork.name,
       );
-      if (target != null) {
-        await File(target.path).writeAsBytes(bytes);
-        if (mounted) widget.onToast('已导出 PNG 到 ${target.path}');
+      if (!mounted) return;
+      if (result.isCancelled) {
+        widget.onToast('已取消导出');
         return;
       }
-      // On mobile targets where save dialog may be cancelled or unsupported,
-      // offer saving into works library instead if needed.
+      final loc = result.location;
+      widget.onToast(
+        (loc != null && loc.isNotEmpty) ? '已导出 PNG 到 $loc' : '已导出 PNG',
+      );
+    } on PngExportException catch (e) {
+      if (mounted) widget.onToast('导出失败: ${e.message}');
     } catch (e) {
       if (mounted) widget.onToast('导出失败: $e');
+    } finally {
+      if (mounted) setState(() => _exportingPng = false);
     }
   }
 
@@ -1127,9 +1135,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _exportPng,
+                    onPressed: _exportingPng ? null : _exportPng,
                     icon: const Icon(Icons.download_outlined, size: 17),
-                    label: const Text('导出 PNG'),
+                    label: Text(_exportingPng ? '导出中…' : '导出 PNG'),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
