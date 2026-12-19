@@ -75,10 +75,10 @@ const mobileMessages = <String, List<String>>{
   '知道了': ['Got it', '了解'],
   '关于 InkFrame Mobile': ['About InkFrame Mobile', 'InkFrame Mobile について'],
   '关于正文': [
-    'InkFrame Studio Mobile v1.2.0\n'
+    'InkFrame Studio Mobile v1.0.0\n'
         'Cross-platform e-paper studio, BLE image transfer, and secure OTA client.\n\n'
         'Supports 400×300 four-color (JD79668) and three-color preview. MIT licensed.',
-    'InkFrame Studio Mobile v1.2.0\n'
+    'InkFrame Studio Mobile v1.0.0\n'
         'クロスプラットフォームの電子ペーパー制作、BLE 画像転送、安全な OTA クライアント。\n\n'
         '400×300 4色（JD79668）および3色プレビューに対応。MIT ライセンス。'
   ],

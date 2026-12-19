@@ -777,7 +777,7 @@ class MineScreen extends StatelessWidget {
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _InfoLine(
                 title: ctrl.t('关于 InkFrame'),
-                value: 'v1.2.0 ›',
+                value: 'v1.0.0 ›',
                 onTap: () => _showAboutDialog(context),
               ),
             ],

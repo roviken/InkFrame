@@ -168,7 +168,7 @@ extension Shell on _StudioState {
           if (!compact)
             Padding(
                 padding: const EdgeInsets.all(12),
-                child: label('INKFRAME STUDIO   ·   0.2.0',
+                child: label('INKFRAME STUDIO   ·   1.0.0',
                     size: 10, color: muted))
         ]));
   }
