@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'control_inbox.dart';
 import 'ota_frames.dart';
 
 abstract interface class OtaTransport {
@@ -35,11 +36,18 @@ class BleOtaTransport {
   void requestPause() => _paused = true;
   void requestAbort() => _aborted = true;
 
-  Future<OtaCtrlFrame> _waitResponse(
-      bool Function(OtaCtrlFrame) predicate) async {
-    return transport.controlStream
-        .firstWhere(predicate)
-        .timeout(ackTimeout);
+  Future<void> _bestEffortAbort(ControlInbox<OtaCtrlFrame> inbox) async {
+    try {
+      await transport.sendControl(
+        OtaCtrlFrame(OtaOpcode.abort, 1, Uint8List(0)).encode(),
+      );
+      await inbox.nextMatching(
+        (f) => f.opcode == OtaOpcode.result,
+        ackTimeout,
+      );
+    } catch (_) {
+      // Preserve the primary transfer error if abort cannot be acknowledged.
+    }
   }
 
   Future<OtaSessionInfo> begin({
@@ -58,39 +66,66 @@ class BleOtaTransport {
       model: model,
       signatureBytes: signatureBytes,
     );
-    final future = _waitResponse((f) =>
-        f.opcode == OtaOpcode.info || f.opcode == OtaOpcode.result);
-    await transport.sendControl(
-        OtaCtrlFrame(OtaOpcode.begin, 1, payload).encode());
-    final resp = await future;
-    if (resp.opcode == OtaOpcode.result) {
-      final status = OtaStatus.fromCode(resp.payload[0]);
-      throw OtaTransferException('Device rejected OTA_BEGIN', status);
+    final inbox = ControlInbox<OtaCtrlFrame>(transport.controlStream);
+    try {
+      await transport.sendControl(
+          OtaCtrlFrame(OtaOpcode.begin, 1, payload).encode());
+      final OtaCtrlFrame resp;
+      try {
+        resp = await inbox.nextMatching(
+          (f) => f.opcode == OtaOpcode.info || f.opcode == OtaOpcode.result,
+          ackTimeout,
+        );
+      } on TimeoutException {
+        await _bestEffortAbort(inbox);
+        rethrow;
+      }
+      if (resp.opcode == OtaOpcode.result) {
+        final status = resp.payload.isEmpty
+            ? OtaStatus.badState
+            : OtaStatus.fromCode(resp.payload[0]);
+        throw OtaTransferException('Device rejected OTA_BEGIN', status);
+      }
+      return OtaSessionInfo.fromPayload(resp.payload);
+    } finally {
+      await inbox.dispose();
     }
-    return OtaSessionInfo.fromPayload(resp.payload);
   }
 
   Future<OtaSessionInfo> resume(int sessionId) async {
     _paused = false;
     final p = Uint8List(4);
     ByteData.sublistView(p).setUint32(0, sessionId, Endian.little);
-    final future = _waitResponse((f) =>
-        f.opcode == OtaOpcode.info || f.opcode == OtaOpcode.result);
-    await transport.sendControl(OtaCtrlFrame(OtaOpcode.resume, 1, p).encode());
-    final resp = await future;
-    if (resp.opcode == OtaOpcode.result) {
-      final status = OtaStatus.fromCode(resp.payload[0]);
-      throw OtaTransferException('Device rejected OTA_RESUME', status);
+    final inbox = ControlInbox<OtaCtrlFrame>(transport.controlStream);
+    try {
+      await transport.sendControl(OtaCtrlFrame(OtaOpcode.resume, 1, p).encode());
+      final resp = await inbox.nextMatching(
+        (f) => f.opcode == OtaOpcode.info || f.opcode == OtaOpcode.result,
+        ackTimeout,
+      );
+      if (resp.opcode == OtaOpcode.result) {
+        final status = resp.payload.isEmpty
+            ? OtaStatus.badState
+            : OtaStatus.fromCode(resp.payload[0]);
+        throw OtaTransferException('Device rejected OTA_RESUME', status);
+      }
+      return OtaSessionInfo.fromPayload(resp.payload);
+    } finally {
+      await inbox.dispose();
     }
-    return OtaSessionInfo.fromPayload(resp.payload);
   }
 
   Future<void> abort() async {
     _aborted = true;
-    final future = _waitResponse((f) => f.opcode == OtaOpcode.result);
-    await transport.sendControl(
-        OtaCtrlFrame(OtaOpcode.abort, 1, Uint8List(0)).encode());
-    await future;
+    final inbox = ControlInbox<OtaCtrlFrame>(transport.controlStream);
+    try {
+      await transport.sendControl(
+          OtaCtrlFrame(OtaOpcode.abort, 1, Uint8List(0)).encode());
+      await inbox.nextMatching(
+          (f) => f.opcode == OtaOpcode.result, ackTimeout);
+    } finally {
+      await inbox.dispose();
+    }
   }
 
   Future<void> transferFirmware({
@@ -102,89 +137,203 @@ class BleOtaTransport {
     var seq = session.nextSeq;
     final total = firmwareBytes.length;
     final chunkSize = session.chunkSize;
+    if (chunkSize < 1) {
+      throw OtaTransferException(
+          'Invalid OTA chunk size: $chunkSize', OtaStatus.badState);
+    }
     final windowSize = session.windowSize < 1 ? 1 : session.windowSize;
+    final inbox = ControlInbox<OtaCtrlFrame>(transport.controlStream);
+    var shouldAbortOnError = true;
+    int? lastNackOffset;
+    int? lastNackSeq;
 
-    while (offset < total) {
-      if (_aborted) {
-        await abort();
-        throw const OtaTransferException('OTA aborted by user', OtaStatus.ok);
-      }
-      if (_paused) {
-        final pauseAck = _waitResponse((f) => f.opcode == OtaOpcode.ack);
-        await transport.sendControl(
-            OtaCtrlFrame(OtaOpcode.pause, seq & 0xFFFF, Uint8List(0)).encode());
-        await pauseAck;
-        return;
-      }
-
-      var attempt = 0;
-      while (true) {
-        final windowStartOffset = offset;
-        final windowStartSeq = seq;
-        var sentInWindow = 0;
-        var curOffset = windowStartOffset;
-        var curSeq = windowStartSeq;
-
-        final ackFuture = _waitResponse(
-            (f) => f.opcode == OtaOpcode.ack || f.opcode == OtaOpcode.result);
-
-        while (sentInWindow < windowSize && curOffset < total) {
-          final end =
-              (curOffset + chunkSize > total) ? total : curOffset + chunkSize;
-          final chunk = firmwareBytes.sublist(curOffset, end);
-          await transport.sendData(OtaDataFrame(curSeq, curOffset, chunk).encode());
-          curOffset = end;
-          curSeq += 1;
-          sentInWindow += 1;
+    try {
+      while (offset < total) {
+        if (_aborted) {
+          shouldAbortOnError = false;
+          await _bestEffortAbort(inbox);
+          throw const OtaTransferException('OTA aborted by user', OtaStatus.ok);
+        }
+        if (_paused) {
+          shouldAbortOnError = false;
+          await transport.sendControl(
+              OtaCtrlFrame(OtaOpcode.pause, seq & 0xFFFF, Uint8List(0))
+                  .encode());
+          await inbox.nextMatching(
+              (f) => f.opcode == OtaOpcode.ack, ackTimeout);
+          return;
         }
 
-        try {
-          final resp = await ackFuture;
-          if (resp.opcode == OtaOpcode.result) {
-            final st = OtaStatus.fromCode(resp.payload[0]);
-            throw OtaTransferException('Device aborted transfer', st);
+        var attempt = 0;
+        while (true) {
+          if (_aborted) {
+            shouldAbortOnError = false;
+            await _bestEffortAbort(inbox);
+            throw const OtaTransferException(
+                'OTA aborted by user', OtaStatus.ok);
           }
-          final ack = OtaAck.fromPayload(resp.payload);
-          if (ack.status == OtaStatus.ok && ack.ackedOffset == curOffset) {
-            offset = ack.ackedOffset;
-            seq = ack.nextSeq;
-            onProgress?.call(offset, total);
-            break;
+
+          final windowStartOffset = offset;
+          final windowStartSeq = seq;
+          final rem = windowSize - (windowStartSeq % windowSize);
+          final maxPackets = rem == 0 ? windowSize : rem;
+          var sentInWindow = 0;
+          var curOffset = windowStartOffset;
+          var curSeq = windowStartSeq;
+          final sentEnds = <int, int>{};
+
+          while (sentInWindow < maxPackets && curOffset < total) {
+            if (_aborted) {
+              shouldAbortOnError = false;
+              await _bestEffortAbort(inbox);
+              throw const OtaTransferException(
+                  'OTA aborted by user', OtaStatus.ok);
+            }
+            final end = (curOffset + chunkSize > total)
+                ? total
+                : curOffset + chunkSize;
+            final chunk = firmwareBytes.sublist(curOffset, end);
+            await transport
+                .sendData(OtaDataFrame(curSeq, curOffset, chunk).encode());
+            curOffset = end;
+            curSeq += 1;
+            sentEnds[curSeq] = curOffset;
+            sentInWindow += 1;
           }
-          attempt += 1;
-          if (attempt > maxRetries) {
-            throw OtaTransferException(
-                'Transfer failed after $maxRetries retries', ack.status);
+
+          final attemptWatch = Stopwatch()..start();
+          var advanced = false;
+          var retryNow = false;
+          while (!advanced && !retryNow) {
+            final remaining = ackTimeout - attemptWatch.elapsed;
+            if (remaining <= Duration.zero) {
+              attempt += 1;
+              if (attempt > maxRetries) {
+                throw const OtaTransferException('ACK timeout exceeded');
+              }
+              lastNackOffset = windowStartOffset;
+              lastNackSeq = windowStartSeq;
+              retryNow = true;
+              break;
+            }
+            try {
+              final resp = await inbox.nextMatching(
+                (f) => f.opcode == OtaOpcode.ack || f.opcode == OtaOpcode.result,
+                remaining,
+              );
+              if (resp.opcode == OtaOpcode.result) {
+                shouldAbortOnError = false;
+                final st = resp.payload.isEmpty
+                    ? OtaStatus.badState
+                    : OtaStatus.fromCode(resp.payload[0]);
+                throw OtaTransferException('Device aborted transfer', st);
+              }
+              final ack = OtaAck.fromPayload(resp.payload);
+              if (ack.status == OtaStatus.badState) {
+                shouldAbortOnError = false;
+                throw OtaTransferException(
+                    'Device rejected OTA data frame', ack.status);
+              }
+              if (ack.ackedOffset < windowStartOffset ||
+                  ack.nextSeq < windowStartSeq) {
+                // Stale ACK from an earlier window.
+                continue;
+              }
+              final validForward = ack.ackedOffset > windowStartOffset &&
+                  ack.ackedOffset <= curOffset &&
+                  ack.nextSeq > windowStartSeq &&
+                  ack.nextSeq <= curSeq &&
+                  sentEnds[ack.nextSeq] == ack.ackedOffset;
+              if (validForward) {
+                offset = ack.ackedOffset;
+                seq = ack.nextSeq;
+                onProgress?.call(offset, total);
+                if (ack.status == OtaStatus.ok) {
+                  lastNackOffset = null;
+                  lastNackSeq = null;
+                } else {
+                  lastNackOffset = offset;
+                  lastNackSeq = seq;
+                }
+                advanced = true;
+                break;
+              }
+              if (ack.status == OtaStatus.ok &&
+                  ack.ackedOffset == windowStartOffset &&
+                  ack.nextSeq == windowStartSeq) {
+                // Duplicate OK ACK from the previous window.
+                continue;
+              }
+              if (ack.ackedOffset == windowStartOffset &&
+                  ack.nextSeq == windowStartSeq) {
+                if (lastNackOffset == windowStartOffset &&
+                    lastNackSeq == windowStartSeq) {
+                  // Ignore delayed duplicate NACK while waiting for this retry.
+                  continue;
+                }
+                attempt += 1;
+                if (attempt > maxRetries) {
+                  throw OtaTransferException(
+                      'Transfer failed after $maxRetries retries', ack.status);
+                }
+                lastNackOffset = windowStartOffset;
+                lastNackSeq = windowStartSeq;
+                retryNow = true;
+                break;
+              }
+              // Inconsistent or out-of-range ACK payload; ignore until deadline.
+            } on TimeoutException {
+              attempt += 1;
+              if (attempt > maxRetries) {
+                throw const OtaTransferException('ACK timeout exceeded');
+              }
+              lastNackOffset = windowStartOffset;
+              lastNackSeq = windowStartSeq;
+              retryNow = true;
+              break;
+            }
           }
-          offset = ack.ackedOffset;
-          seq = ack.nextSeq;
-        } on TimeoutException {
-          attempt += 1;
-          if (attempt > maxRetries) {
-            throw const OtaTransferException('ACK timeout exceeded');
-          }
+          if (advanced) break;
         }
       }
+      shouldAbortOnError = false;
+    } catch (_) {
+      if (shouldAbortOnError) {
+        await _bestEffortAbort(inbox);
+      }
+      rethrow;
+    } finally {
+      _aborted = false;
+      await inbox.dispose();
     }
   }
 
   Future<void> verifyAndCommit() async {
-    final verFuture = _waitResponse((f) => f.opcode == OtaOpcode.result);
-    await transport.sendControl(
-        OtaCtrlFrame(OtaOpcode.verify, 1, Uint8List(0)).encode());
-    final verResp = await verFuture;
-    final verStatus = OtaStatus.fromCode(verResp.payload[0]);
-    if (verStatus != OtaStatus.ok) {
-      throw OtaTransferException('Device verification failed', verStatus);
-    }
+    final inbox = ControlInbox<OtaCtrlFrame>(transport.controlStream);
+    try {
+      await transport.sendControl(
+          OtaCtrlFrame(OtaOpcode.verify, 1, Uint8List(0)).encode());
+      final verResp = await inbox.nextMatching(
+          (f) => f.opcode == OtaOpcode.result, ackTimeout);
+      final verStatus = verResp.payload.isEmpty
+          ? OtaStatus.badState
+          : OtaStatus.fromCode(verResp.payload[0]);
+      if (verStatus != OtaStatus.ok) {
+        throw OtaTransferException('Device verification failed', verStatus);
+      }
 
-    final comFuture = _waitResponse((f) => f.opcode == OtaOpcode.result);
-    await transport.sendControl(
-        OtaCtrlFrame(OtaOpcode.commit, 2, Uint8List(0)).encode());
-    final comResp = await comFuture;
-    final comStatus = OtaStatus.fromCode(comResp.payload[0]);
-    if (comStatus != OtaStatus.ok) {
-      throw OtaTransferException('Device commit failed', comStatus);
+      await transport.sendControl(
+          OtaCtrlFrame(OtaOpcode.commit, 2, Uint8List(0)).encode());
+      final comResp = await inbox.nextMatching(
+          (f) => f.opcode == OtaOpcode.result, ackTimeout);
+      final comStatus = comResp.payload.isEmpty
+          ? OtaStatus.badState
+          : OtaStatus.fromCode(comResp.payload[0]);
+      if (comStatus != OtaStatus.ok) {
+        throw OtaTransferException('Device commit failed', comStatus);
+      }
+    } finally {
+      await inbox.dispose();
     }
   }
 }
@@ -203,7 +352,6 @@ class SimulatedOtaTransport implements OtaTransport {
   int _sessionId = 0;
   int _totalSize = 0;
   int _expectedSeq = 0;
-  int _windowCount = 0;
   bool _active = false;
   bool _paused = false;
   bool _verified = false;
@@ -277,7 +425,6 @@ class SimulatedOtaTransport implements OtaTransport {
         _expectedSha256 = sha;
         _buffer.clear();
         _expectedSeq = 0;
-        _windowCount = 0;
         _active = true;
         _paused = false;
         _verified = false;
@@ -292,7 +439,6 @@ class SimulatedOtaTransport implements OtaTransport {
           return;
         }
         _paused = false;
-        _windowCount = 0;
         _emitInfo(frame.seq);
       case OtaOpcode.abort:
         _active = false;
@@ -329,19 +475,23 @@ class SimulatedOtaTransport implements OtaTransport {
       return;
     }
     final df = OtaDataFrame.decode(frameBytes);
-    if (df.seq != _expectedSeq) {
+    if (df.seq < _expectedSeq) {
+      _emitAck((_expectedSeq - 1) & 0xFFFF, OtaStatus.ok);
+      return;
+    }
+    if (df.seq > _expectedSeq) {
       _emitAck(_expectedSeq & 0xFFFF, OtaStatus.seqMismatch);
       return;
     }
-    if (df.offset != _buffer.length) {
+    if (df.offset != _buffer.length ||
+        df.data.isEmpty ||
+        df.data.length > _totalSize - _buffer.length) {
       _emitAck(_expectedSeq & 0xFFFF, OtaStatus.offsetMismatch);
       return;
     }
     _buffer.addAll(df.data);
     _expectedSeq += 1;
-    _windowCount += 1;
-    if (_windowCount >= windowSize || _buffer.length == _totalSize) {
-      _windowCount = 0;
+    if ((_expectedSeq % windowSize) == 0 || _buffer.length == _totalSize) {
       _emitAck(df.seq & 0xFFFF, OtaStatus.ok);
     }
   }
