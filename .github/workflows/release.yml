@@ -1,0 +1,123 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  desktop-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Windows release
+        working-directory: apps/desktop
+        run: |
+          dart bootstrap.dart
+          flutter pub get
+          flutter build windows --release
+      - name: Package Windows release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path apps/desktop/build/windows/x64/runner/Release/* -DestinationPath dist/inkframe-studio-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: dist/inkframe-studio-windows-x64.zip
+
+  desktop-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build macOS release
+        working-directory: apps/desktop
+        run: |
+          dart bootstrap.dart
+          flutter pub get
+          flutter build macos --release
+      - name: Package macOS release
+        run: |
+          mkdir -p dist
+          APP_PATH=$(find apps/desktop/build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)
+          ditto -c -k --keepParent "$APP_PATH" dist/inkframe-studio-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: dist/inkframe-studio-macos.zip
+
+  mobile-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Android release APK
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - name: Package Android APK
+        run: |
+          mkdir -p dist
+          cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk dist/inkframe-mobile-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-android
+          path: dist/inkframe-mobile-android.apk
+
+  firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        flash_size: [4mb, 8mb]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.3
+          target: esp32c3
+          path: firmware/esp32c3
+          command: python3 scripts/build.py --flash ${{ matrix.flash_size }}
+      - name: Package ESP32-C3 firmware (${{ matrix.flash_size }})
+        run: |
+          mkdir -p dist stage
+          cp "firmware/esp32c3/build/${{ matrix.flash_size }}/inkframe.bin" stage/
+          cp "firmware/esp32c3/build/${{ matrix.flash_size }}/bootloader/bootloader.bin" stage/
+          cp "firmware/esp32c3/build/${{ matrix.flash_size }}/partition_table/partition-table.bin" stage/
+          cp "firmware/esp32c3/build/${{ matrix.flash_size }}/sdkconfig" stage/
+          cp "firmware/esp32c3/build/${{ matrix.flash_size }}/build-info.json" stage/
+          (cd stage && zip -r "../dist/firmware-esp32c3-${{ matrix.flash_size }}.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.flash_size }}
+          path: dist/firmware-esp32c3-${{ matrix.flash_size }}.zip
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop-windows, desktop-macos, mobile-android, firmware]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
