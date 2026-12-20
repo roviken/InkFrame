@@ -1,0 +1,101 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: dart bootstrap.dart
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: dart analyze ../../packages --packages=.dart_tool/package_config.json
+      - run: flutter test
+      - run: flutter build ${{ matrix.target }} --debug
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+  panel-manager:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check driver binding and refresh guards
+        run: |
+          components=firmware/esp32c3/components
+          cc -std=c11 -Wall -Wextra -Werror -I"$components/display_manager/include" -I"$components/panel_drivers/include" tests/display_manager_test.c "$components/display_manager/display_manager.c" -o "$RUNNER_TEMP/panel_test"
+          "$RUNNER_TEMP/panel_test"
+          cc -std=c11 -Wall -Wextra -Werror -I"$components/panel_drivers/include" tests/jd79668_test.c "$components/panel_drivers/jd79668.c" -o "$RUNNER_TEMP/jdtest"
+          "$RUNNER_TEMP/jdtest"
+  firmware-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate dual-flash configs, partitions, and build isolation
+        run: python3 -m unittest discover -s firmware/esp32c3/tests -p "test_*.py" -v
+  firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        flash_size: [4mb, 8mb]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.3
+          target: esp32c3
+          path: firmware/esp32c3
+          command: python3 scripts/build.py --flash ${{ matrix.flash_size }}
+      - name: Upload firmware artifacts (${{ matrix.flash_size }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp32c3-${{ matrix.flash_size }}
+          path: |
+            firmware/esp32c3/build/${{ matrix.flash_size }}/inkframe.bin
+            firmware/esp32c3/build/${{ matrix.flash_size }}/bootloader/bootloader.bin
+            firmware/esp32c3/build/${{ matrix.flash_size }}/partition_table/partition-table.bin
+            firmware/esp32c3/build/${{ matrix.flash_size }}/sdkconfig
+            firmware/esp32c3/build/${{ matrix.flash_size }}/build-info.json
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --debug

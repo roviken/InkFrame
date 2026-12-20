@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>InkFrame · Spectrum Frame</title>
+<defs>
+<linearGradient id="violet" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#3755FF"/><stop offset="1" stop-color="#AE14E7"/></linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#00B9FF"/><stop offset="1" stop-color="#1054FD"/></linearGradient>
+<linearGradient id="teal" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#27D7AB"/><stop offset="1" stop-color="#009994"/></linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#FFEB38"/><stop offset="1" stop-color="#FFB000"/></linearGradient>
+<linearGradient id="amber" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#FFB000"/><stop offset="1" stop-color="#FF6700"/></linearGradient>
+<linearGradient id="paper" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#464B54"/><stop offset="1" stop-color="#171A1E"/></linearGradient>
+<linearGradient id="ink" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#FFF"/><stop offset="1" stop-color="#F4F4F5"/></linearGradient>
+<linearGradient id="sun" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#FFDA35"/><stop offset="1" stop-color="#FFAF00"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2=".24" y2=".93">
+<stop stop-color="#FB151E"/><stop offset=".45" stop-color="#FF4620"/><stop offset="1" stop-color="#FAFAFC"/>
+</linearGradient>
+<clipPath id="inside"><path d="M89 244 Q89 222 110 220 L297 205 Q331 202 331 234 V368 Q331 387 312 387 H108 Q89 387 89 368 Z"/></clipPath>
+</defs>
+<rect x="8" y="8" width="496" height="496" rx="118" fill="url(#paper)" stroke="#15191D" stroke-width="4"/>
+<g transform="translate(10 31) scale(.96)">
+<path fill="url(#violet)" d="M112 186 L398 105 Q474 89 451 166 L359 395 L355 354 Z"/>
+<path fill="url(#blue)" d="M106 186 L356 65 Q418 36 419 106 L358 395 L350 353 Z"/>
+<path fill="url(#teal)" d="M101 188 L344 91 Q405 69 405 136 L357 395 L349 349 Z"/>
+<path fill="url(#gold)" d="M99 189 L332 116 Q392 99 392 162 L356 395 L344 349 Z"/>
+<path fill="url(#amber)" d="M94 193 L322 141 Q380 128 379 187 L355 395 L341 345 Z"/>
+<path fill="url(#ink)" d="M58 235 Q58 205 89 200 L307 163 Q361 154 359 209 L352 377 Q351 416 312 416 H96 Q58 416 58 378 Z"/>
+<path fill="url(#rim)" d="M59 228 Q63 204 89 200 L307 163 Q361 154 359 209 L352 377 L330 384 V233 L112 233 Q94 192 59 228Z"/>
+<path fill="#292D33" d="M89 244 Q89 222 110 220 L297 205 Q331 202 331 234 V368 Q331 387 312 387 H108 Q89 387 89 368 Z"/>
+<g clip-path="url(#inside)">
+<path fill="url(#ink)" d="M88 395 L182 303 Q196 289 210 303 L249 344 Q255 350 261 344 L280 325 Q292 313 304 325 L370 391 L355 414 H73 Z"/>
+<circle cx="271" cy="264" r="27" fill="url(#sun)"/>
+</g>
+</g></svg>

@@ -1,0 +1,28 @@
+name: inkframe_studio
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  file_selector: ^1.0.3
+  inkframe_engine:
+    path: ../../packages/inkframe-engine
+  ble_protocol:
+    path: ../../packages/ble-protocol
+  ota_package:
+    path: ../../packages/ota-package
+  desktop_drop: 0.5.0
+  pasteboard: 0.3.0
+  qr: 3.0.2
+  universal_ble: ^3.5.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/inkframe.png
