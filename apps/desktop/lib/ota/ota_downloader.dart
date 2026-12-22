@@ -74,7 +74,7 @@ class OtaDownloader {
   final HttpBytesFetcher fetcher;
 
   OtaDownloader({
-    this.owner = 'InkFrame',
+    this.owner = 'roviken',
     this.repo = 'InkFrame',
     HttpBytesFetcher? fetcher,
   }) : fetcher = fetcher ?? DartIoHttpFetcher();

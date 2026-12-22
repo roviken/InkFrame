@@ -10,10 +10,12 @@ import 'package:ota_package/ota_package.dart';
 
 class _MockFetcher implements HttpBytesFetcher {
   final Uint8List ifwBytes;
+  Uri? lastTextUri;
   _MockFetcher(this.ifwBytes);
 
   @override
   Future<String> getText(Uri uri) async {
+    lastTextUri = uri;
     return jsonEncode({
       'tag_name': 'v1.2.0',
       'body': 'Online OTA release',
@@ -21,7 +23,7 @@ class _MockFetcher implements HttpBytesFetcher {
         {
           'name': 'InkFrame-C4-v1.2.0.ifw',
           'browser_download_url':
-              'https://github.com/InkFrame/InkFrame/releases/download/v1.2.0/InkFrame-C4-v1.2.0.ifw',
+              'https://github.com/roviken/InkFrame/releases/download/v1.2.0/InkFrame-C4-v1.2.0.ifw',
         }
       ]
     });
@@ -101,12 +103,17 @@ void main() {
   test('checks online release, downloads IFW, verifies and transfers via BLE',
       () async {
     final verifier = EcdsaP256Verifier.fromPem(pubKeyFile.readAsStringSync());
+    final fetcher = _MockFetcher(ifwBytes);
     final service = OtaService(
       verifier: verifier,
-      downloader: OtaDownloader(fetcher: _MockFetcher(ifwBytes)),
+      downloader: OtaDownloader(fetcher: fetcher),
     );
 
     final release = await service.checkOnlineUpdate(model: 'C4');
+    expect(
+      fetcher.lastTextUri,
+      Uri.parse('https://api.github.com/repos/roviken/InkFrame/releases/latest'),
+    );
     expect(release, isNotNull);
     expect(release!.version, '1.2.0');
 
