@@ -65,6 +65,31 @@ class Library {
 
   Future<Artwork> load(String key) async => (await loadDocument(key)).$1;
 
+  Future<Set<String>> purge(Set<String> keys) {
+    final targets = Set.of(keys);
+    final operation = _pending.then((_) async {
+      final catalog = await read('catalog');
+      final removed = <String>{};
+      for (final key in targets) {
+        if (!RegExp(r'^\d+\.inkframe$').hasMatch(key) ||
+            catalog[key] is! Map ||
+            catalog[key]['trash'] != true) continue;
+        try {
+          await file(key).delete();
+        } on PathNotFoundException {
+          // Already removed outside the app.
+        } on FileSystemException {
+          continue;
+        }
+        _summaries.remove(key);
+        removed.add(key);
+      }
+      return removed;
+    });
+    _pending = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
+  }
+
   Future<List<String>> list() async {
     final names = await folder
         .list()
