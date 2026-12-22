@@ -28,7 +28,7 @@ static bool data(const uint8_t *p, size_t n) {
     return !fail;
 }
 int main(void) {
-    jd_bus_t b = {level,delay,ready,command,data,false,false};
+    jd_bus_t b = {level,delay,ready,command,data,false,false,NULL};
     static const uint8_t f[30000] = {0x1b};
     const panel_adapter_t *a = &jd79668_c4;
     busy = true;

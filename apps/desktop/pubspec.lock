@@ -242,6 +242,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  inkframe_templates:
+    dependency: "direct main"
+    description:
+      path: "../../packages/inkframe-templates"
+      relative: true
+    source: path
+    version: "1.0.0"
   intl:
     dependency: transitive
     description:

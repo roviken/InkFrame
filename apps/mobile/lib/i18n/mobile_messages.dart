@@ -13,6 +13,7 @@ const mobileMessages = <String, List<String>>{
   '选择图片': ['Choose image', '画像を選ぶ'],
   '新建画布': ['New canvas', '新規キャンバス'],
   '模板': ['Templates', 'テンプレート'],
+  '三色预览': ['Three-color preview','3色プレビュー'],
   '四色预览': ['Four-color preview', '4色プレビュー'],
   '最近作品': ['Recent works', '最近の作品'],
   '精选模板': ['Featured templates', 'おすすめテンプレート'],
@@ -29,6 +30,17 @@ const mobileMessages = <String, List<String>>{
     'Landscape illustration · four-color mood',
     '風景イラスト · 4色の雰囲気'
   ],
+  '像素猫咪': ['Pixel cat','ドット絵の猫'],
+  '草帽海报': ['Straw hat poster','麦わら帽子のポスター'],
+  '月夜小魔女': ['Moonlit witch', '月夜の小さな魔女'],
+  '冬日水晶球': ['Winter snow globe', '冬のスノードーム'],
+  '满月与飞天扫帚': ['Full moon and flying broom', '満月と空飛ぶほうき'],
+  '雪中的暖灯小屋': ['A glowing cabin in the snow', '雪の中に灯る小屋'],
+  '像素小岛': ['Pixel island', 'ドット絵の島'],
+  '海岛与树下小屋': ['Island cottage under the trees', '島の木陰の小さな家'],
+  '阅读小屋': ['Reading nook','読書の小部屋'],
+  '像素画 · 笑脸猫': ['Pixel art · Smiling cat','ドット絵 · 笑顔の猫'],
+  '夜读与猫咪': ['Reading at night with cats','猫と夜の読書'],
   '数字时钟': ['Digital clock', 'デジタル時計'],
   '极简桌面时间看板': ['Minimal desktop clock', 'シンプルな卓上時計'],
   '每日一句': ['Daily quote', '今日の言葉'],
@@ -77,10 +89,10 @@ const mobileMessages = <String, List<String>>{
   '关于正文': [
     'InkFrame Studio Mobile v1.0.0\n'
         'Cross-platform e-paper studio, BLE image transfer, and secure OTA client.\n\n'
-        'Supports 400×300 four-color (JD79668) and three-color preview. MIT licensed.',
+        'Supports 400×300 four-color (JD79668) and three-color (SSD1683, experimental). MIT licensed.',
     'InkFrame Studio Mobile v1.0.0\n'
         'クロスプラットフォームの電子ペーパー制作、BLE 画像転送、安全な OTA クライアント。\n\n'
-        '400×300 4色（JD79668）および3色プレビューに対応。MIT ライセンス。'
+        '400×300 4色（JD79668）および3色（SSD1683、試験対応）に対応。MIT ライセンス。'
   ],
   '关闭': ['Close', '閉じる'],
   'InkFrame 创作空间': ['InkFrame studio', 'InkFrame 制作スペース'],
@@ -243,14 +255,9 @@ const mobileMessages = <String, List<String>>{
     'Connect an InkFrame BLE device on the Device page first',
     '先にデバイスページで InkFrame BLE 機器を接続してください'
   ],
-  '当前预览配置 ({0}) 暂不支持硬件打印，请切换回四色 C4 后再试': [
-    'Preview profile ({0}) cannot print yet. Switch back to four-color C4.',
-    'プレビュー設定 ({0}) では印刷できません。4色 C4 に戻してください。'
-  ],
-  '正在生成并编码四色图像…': [
-    'Generating and encoding the four-color image…',
-    '4色画像を生成してエンコードしています…'
-  ],
+  '作品与设备的屏幕型号不一致':['Project and display models do not match','作品と機器の画面モデルが異なります'],
+  '正在编码图像…':['Encoding image…','画像をエンコード中…'],
+  '三色抖动':['Three-color dither','3色ディザ'],
   '无法生成预览像素数据': ['Could not generate preview pixels', 'プレビュー画素を生成できません'],
   '已发送 {0} / {1} Bytes': ['Sent {0} / {1} bytes', '{0} / {1} バイト送信済み'],
   '传输完成，正在刷新墨水屏…': [

@@ -138,7 +138,12 @@ void image_receiver_on_control(const uint8_t *buf, size_t len) {
     const uint8_t *payload = (plen > 0) ? &buf[IMG_CTRL_HEADER_SIZE] : NULL;
 
     switch (op) {
+        // Different opcodes prevent same-size C3 and C4 frames being confused.
+#ifdef INKFRAME_SSD1683
+        case IMG_OP_BEGIN_BWR: {
+#else
         case IMG_OP_BEGIN: {
+#endif
             if (plen < 12) {
                 send_result(seq, IMG_ERR_BAD_STATE);
                 return;

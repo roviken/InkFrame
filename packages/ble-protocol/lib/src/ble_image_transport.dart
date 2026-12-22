@@ -41,10 +41,7 @@ class BleImageTransport {
       await transport.sendControl(
         ImgCtrlFrame(ImgOpcode.abort, 1, Uint8List(0)).encode(),
       );
-      await inbox.nextMatching(
-        (f) => f.opcode == ImgOpcode.result,
-        ackTimeout,
-      );
+      await inbox.nextMatching((f) => f.opcode == ImgOpcode.result, ackTimeout);
     } catch (_) {
       // Preserve the primary transfer error if abort cannot be acknowledged.
     }
@@ -52,6 +49,7 @@ class BleImageTransport {
 
   Future<void> sendFrame({
     required Uint8List encodedBytes,
+    bool bwrPlanes = false,
     int width = 400,
     int height = 300,
     void Function(int sentBytes, int totalBytes)? onProgress,
@@ -66,7 +64,7 @@ class BleImageTransport {
     try {
       await transport.sendControl(
         ImgCtrlFrame(
-          ImgOpcode.begin,
+          bwrPlanes ? ImgOpcode.beginBwr : ImgOpcode.begin,
           1,
           encodeImgBeginPayload(
             totalSize: total,
@@ -98,7 +96,9 @@ class BleImageTransport {
       final chunkSize = session.chunkSize;
       if (chunkSize < 1) {
         throw ImageTransferException(
-            'Invalid image chunk size: $chunkSize', ImgStatus.badSize);
+          'Invalid image chunk size: $chunkSize',
+          ImgStatus.badSize,
+        );
       }
       final windowSize = session.windowSize < 1 ? 1 : session.windowSize;
 
@@ -112,7 +112,9 @@ class BleImageTransport {
           sessionOpen = false;
           await _bestEffortAbort(inbox);
           throw const ImageTransferException(
-              'Image transfer cancelled', ImgStatus.ok);
+            'Image transfer cancelled',
+            ImgStatus.ok,
+          );
         }
 
         var attempt = 0;
@@ -121,7 +123,9 @@ class BleImageTransport {
             sessionOpen = false;
             await _bestEffortAbort(inbox);
             throw const ImageTransferException(
-                'Image transfer cancelled', ImgStatus.ok);
+              'Image transfer cancelled',
+              ImgStatus.ok,
+            );
           }
 
           final windowStartOffset = offset;
@@ -138,14 +142,17 @@ class BleImageTransport {
               sessionOpen = false;
               await _bestEffortAbort(inbox);
               throw const ImageTransferException(
-                  'Image transfer cancelled', ImgStatus.ok);
+                'Image transfer cancelled',
+                ImgStatus.ok,
+              );
             }
             final end = (curOffset + chunkSize > total)
                 ? total
                 : curOffset + chunkSize;
             final chunk = encodedBytes.sublist(curOffset, end);
-            await transport
-                .sendData(ImgDataFrame(curSeq, curOffset, chunk).encode());
+            await transport.sendData(
+              ImgDataFrame(curSeq, curOffset, chunk).encode(),
+            );
             curOffset = end;
             curSeq += 1;
             sentEnds[curSeq] = curOffset;
@@ -161,7 +168,8 @@ class BleImageTransport {
               attempt += 1;
               if (attempt > maxRetries) {
                 throw const ImageTransferException(
-                    'Image ACK timeout exceeded');
+                  'Image ACK timeout exceeded',
+                );
               }
               lastNackOffset = windowStartOffset;
               lastNackSeq = windowStartSeq;
@@ -170,7 +178,8 @@ class BleImageTransport {
             }
             try {
               final resp = await inbox.nextMatching(
-                (f) => f.opcode == ImgOpcode.ack || f.opcode == ImgOpcode.result,
+                (f) =>
+                    f.opcode == ImgOpcode.ack || f.opcode == ImgOpcode.result,
                 remaining,
               );
               if (resp.opcode == ImgOpcode.result) {
@@ -179,20 +188,25 @@ class BleImageTransport {
                     ? ImgStatus.badState
                     : ImgStatus.fromCode(resp.payload[0]);
                 throw ImageTransferException(
-                    'Device aborted image transfer', st);
+                  'Device aborted image transfer',
+                  st,
+                );
               }
               final ack = ImgAck.fromPayload(resp.payload);
               if (ack.status == ImgStatus.badState) {
                 sessionOpen = false;
                 throw ImageTransferException(
-                    'Device rejected image data frame', ack.status);
+                  'Device rejected image data frame',
+                  ack.status,
+                );
               }
               if (ack.ackedOffset < windowStartOffset ||
                   ack.nextSeq < windowStartSeq) {
                 // Stale ACK from an earlier window.
                 continue;
               }
-              final validForward = ack.ackedOffset > windowStartOffset &&
+              final validForward =
+                  ack.ackedOffset > windowStartOffset &&
                   ack.ackedOffset <= curOffset &&
                   ack.nextSeq > windowStartSeq &&
                   ack.nextSeq <= curSeq &&
@@ -241,7 +255,8 @@ class BleImageTransport {
               attempt += 1;
               if (attempt > maxRetries) {
                 throw const ImageTransferException(
-                    'Image ACK timeout exceeded');
+                  'Image ACK timeout exceeded',
+                );
               }
               lastNackOffset = windowStartOffset;
               lastNackSeq = windowStartSeq;
@@ -256,9 +271,12 @@ class BleImageTransport {
       sessionOpen = false;
       onRefreshing?.call();
       await transport.sendControl(
-          ImgCtrlFrame(ImgOpcode.commit, 2, Uint8List(0)).encode());
+        ImgCtrlFrame(ImgOpcode.commit, 2, Uint8List(0)).encode(),
+      );
       final commitResp = await inbox.nextMatching(
-          (f) => f.opcode == ImgOpcode.result, refreshTimeout);
+        (f) => f.opcode == ImgOpcode.result,
+        refreshTimeout,
+      );
       final st = commitResp.payload.isEmpty
           ? ImgStatus.badState
           : ImgStatus.fromCode(commitResp.payload[0]);
@@ -311,13 +329,17 @@ class SimulatedImageTransport implements ImageTransport {
   Future<void> sendControl(Uint8List frameBytes) async {
     final frame = ImgCtrlFrame.decode(frameBytes);
     switch (frame.opcode) {
+      case ImgOpcode.beginBwr:
       case ImgOpcode.begin:
         final bd = ByteData.sublistView(frame.payload);
         final total = bd.getUint32(0, Endian.little);
         final crc = bd.getUint32(4, Endian.little);
         if (total <= 0 || total > maxFrameBytes) {
-          _emitCtrl(ImgOpcode.result, frame.seq,
-              Uint8List.fromList([ImgStatus.badSize.code]));
+          _emitCtrl(
+            ImgOpcode.result,
+            frame.seq,
+            Uint8List.fromList([ImgStatus.badSize.code]),
+          );
           return;
         }
         _totalSize = total;
@@ -334,26 +356,41 @@ class SimulatedImageTransport implements ImageTransport {
       case ImgOpcode.abort:
         _active = false;
         _buffer.clear();
-        _emitCtrl(ImgOpcode.result, frame.seq,
-            Uint8List.fromList([ImgStatus.ok.code]));
+        _emitCtrl(
+          ImgOpcode.result,
+          frame.seq,
+          Uint8List.fromList([ImgStatus.ok.code]),
+        );
       case ImgOpcode.commit:
         if (!_active || _buffer.length != _totalSize) {
-          _emitCtrl(ImgOpcode.result, frame.seq,
-              Uint8List.fromList([ImgStatus.badState.code]));
+          _emitCtrl(
+            ImgOpcode.result,
+            frame.seq,
+            Uint8List.fromList([ImgStatus.badState.code]),
+          );
           return;
         }
         final actualCrc = otaCrc32(_buffer);
         _active = false;
         if (actualCrc != _expectedCrc) {
-          _emitCtrl(ImgOpcode.result, frame.seq,
-              Uint8List.fromList([ImgStatus.crcMismatch.code]));
+          _emitCtrl(
+            ImgOpcode.result,
+            frame.seq,
+            Uint8List.fromList([ImgStatus.crcMismatch.code]),
+          );
           return;
         }
-        _emitCtrl(ImgOpcode.result, frame.seq,
-            Uint8List.fromList([ImgStatus.ok.code]));
+        _emitCtrl(
+          ImgOpcode.result,
+          frame.seq,
+          Uint8List.fromList([ImgStatus.ok.code]),
+        );
       default:
-        _emitCtrl(ImgOpcode.result, frame.seq,
-            Uint8List.fromList([ImgStatus.badState.code]));
+        _emitCtrl(
+          ImgOpcode.result,
+          frame.seq,
+          Uint8List.fromList([ImgStatus.badState.code]),
+        );
     }
   }
 

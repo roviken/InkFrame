@@ -25,6 +25,7 @@ enum StudioLanguage {
 
 // Source text (zh-Hans) -> zh-Hant, en, ja, ko. Keep placeholders in each translation.
 const messages = <String, List<String>>{
+'作品与设备的屏幕型号不一致':['作品與裝置的螢幕型號不符','Project and display models do not match','作品と機器の画面モデルが異なります','작품과 기기의 화면 모델이 다릅니다'],
   '无法识别设备型号': [
     '無法識別裝置型號',
     'Unknown device model',
@@ -435,6 +436,12 @@ const messages = <String, List<String>>{
     '마지막 초안 자동 저장 및 복원'
   ],
   '林间小屋': ['林間小屋', 'Forest cabin', '森の小屋', '숲속 오두막'],
+  '像素猫咪': ['像素貓咪','Pixel cat','ドット絵の猫','픽셀 고양이'],
+  '草帽海报': ['草帽海報','Straw hat poster','麦わら帽子のポスター','밀짚모자 포스터'],
+  '月夜小魔女': ['月夜小魔女', 'Moonlit witch', '月夜の小さな魔女', '달밤의 꼬마 마녀'],
+  '冬日水晶球': ['冬日水晶球', 'Winter snow globe', '冬のスノードーム', '겨울 스노우볼'],
+  '像素小岛': ['像素小島', 'Pixel island', 'ドット絵の島', '픽셀 섬'],
+  '阅读小屋': ['閱讀小屋','Reading nook','読書の小部屋','독서방'],
   '数字时钟': ['數位時鐘', 'Digital clock', 'デジタル時計', '디지털 시계'],
   '每日一句': ['每日一句', 'Daily quote', '今日の言葉', '오늘의 한마디'],
   '天气卡片': ['天氣卡片', 'Weather card', '天気カード', '날씨 카드'],

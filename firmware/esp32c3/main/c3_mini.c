@@ -18,16 +18,30 @@ static void delay_ms(unsigned ms) {
     vTaskDelay(pdMS_TO_TICKS(ms) + 1);
 }
 
-static bool ready(unsigned timeout_ms) {
+#ifdef INKFRAME_SSD1683
+enum { BUSY_LEVEL = 1 };
+#else
+enum { BUSY_LEVEL = 0 };
+#endif
+
+static bool wait_level(int expected, unsigned timeout_ms) {
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while (!gpio_get_level(BUSY_PIN)) {
+    while (gpio_get_level(BUSY_PIN) != expected) {
         if (esp_timer_get_time() >= deadline) {
-            ESP_LOGE("panel", "BUSY low timeout on GPIO%d", BUSY_PIN);
+            ESP_LOGE("panel", "BUSY timeout on GPIO%d waiting for %d", BUSY_PIN, expected);
             return false;
         }
         vTaskDelay(1);
     }
     return true;
+}
+
+static bool ready(unsigned timeout_ms) {
+    return wait_level(!BUSY_LEVEL, timeout_ms);
+}
+
+static bool wait_busy(unsigned timeout_ms) {
+    return wait_level(BUSY_LEVEL, timeout_ms);
 }
 
 // Match the reference software SPI: CS per byte, MSB first, rising edge.
@@ -60,16 +74,22 @@ static bool output(gpio_num_t pin, bool high) {
            gpio_set_direction(pin,GPIO_MODE_OUTPUT) == ESP_OK;
 }
 
-bool c3_mini_open(jd_bus_t *bus) {
+bool c3_mini_open(panel_bus_t *bus) {
     const gpio_config_t input = {
         .pin_bit_mask = 1ULL << BUSY_PIN, .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE
+#ifdef INKFRAME_SSD1683
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE
+#else
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE
+#endif
     };
     if (!bus || gpio_config(&input) != ESP_OK || !output(CS_PIN,true) ||
         !output(RESET_PIN,true) || !output(DC_PIN,true) ||
         !output(CLK_PIN,true) || !output(DIN,false)) return false;
-    *bus = (jd_bus_t){.reset_level=reset_level, .delay_ms=delay_ms,
-                      .ready=ready, .command=command, .data=data};
+    *bus = (panel_bus_t){.reset_level=reset_level, .delay_ms=delay_ms,
+                      .ready=ready, .wait_busy=wait_busy, .command=command, .data=data};
     delay_ms(300);
     return true;
 }

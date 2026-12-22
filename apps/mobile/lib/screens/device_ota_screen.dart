@@ -47,7 +47,7 @@ class DeviceScreen extends StatelessWidget {
     final fwVersion = dev != null
         ? (ctrl.connectedFirmwareVersion ?? ctrl.t('未上报'))
         : ctrl.t('等待连接');
-    final model = ctrl.deviceModel ?? '4.2″ C4';
+    final model = ctrl.deviceModel ?? ctrl.t('未上报');
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -95,7 +95,7 @@ class DeviceScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(dev?.name ?? 'InkFrame C4',
+                    Text(dev?.name ?? 'InkFrame',
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
@@ -166,9 +166,9 @@ class DeviceScreen extends StatelessWidget {
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _DevLine(
                   title: ctrl.t('分辨率'),
-                  value: ctrl.artwork.profile.display.resolution),
+                  value: model=='C3'||model=='C4'?'400 × 300':ctrl.t('未上报')),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
-              _DevLine(title: ctrl.t('驱动 IC'), value: 'JD79668'),
+              _DevLine(title: ctrl.t('驱动 IC'), value: switch (model) { 'C3'=>'SSD1683','C4'=>'JD79668',_=>ctrl.t('未上报') }),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
               _DevLine(title: ctrl.t('固件版本'), value: fwVersion),
               const Divider(height: 1, color: Color(0xFFF0F1F5)),
@@ -312,7 +312,7 @@ class OtaScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(dev?.name ?? 'InkFrame C4',
+                        Text(dev?.name ?? 'InkFrame',
                             style: const TextStyle(
                                 fontSize: 14, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
@@ -352,7 +352,7 @@ class OtaScreen extends StatelessWidget {
                   const Divider(height: 1, color: Color(0xFFF0F1F5)),
                   _DevLine(
                       title: ctrl.t('目标型号'),
-                      value: ctrl.deviceModel ?? 'ESP32-C3 (C4)'),
+                      value: ctrl.deviceModel ?? ctrl.t('未上报')),
                 ],
               ),
             ),
