@@ -118,7 +118,7 @@ class HomeScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(dev?.name ?? 'InkFrame C4',
+                    Text(dev?.name ?? ctrl.t('我的设备'),
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
@@ -204,7 +204,7 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _ActionTile(
                 icon: Icons.palette_outlined,
-                label: ctrl.t('四色预览'),
+                label: ctrl.t(ctrl.artwork.profile.colors.id=='C3'?'三色预览':'四色预览'),
                 onTap: onOpenEditor,
               ),
             ),
@@ -673,7 +673,7 @@ class MineScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final devName = ctrl.connectedDevice?.name ?? 'InkFrame C4';
+    final devName = ctrl.connectedDevice?.name ?? 'InkFrame';
     final languageLabel = mobileLanguagePreferenceLabel(
       MobileLanguagePreference.parse(ctrl.languagePreference),
       ctrl.resolvedLanguage,

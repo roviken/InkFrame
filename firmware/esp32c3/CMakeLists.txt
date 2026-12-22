@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 set(IDF_TARGET "esp32c3")
+set(INKFRAME_PANEL "C4" CACHE STRING "C3 (SSD1683) or C4 (JD79668)")
+if(NOT INKFRAME_PANEL MATCHES "^(C3|C4)$")
+    message(FATAL_ERROR "INKFRAME_PANEL must be C3 or C4")
+endif()
 
 set(_inkframe_defaults_src "")
 if(DEFINED SDKCONFIG_DEFAULTS AND NOT "${SDKCONFIG_DEFAULTS}" STREQUAL "")

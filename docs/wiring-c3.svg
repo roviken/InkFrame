@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 570" width="940" height="570" role="img" aria-labelledby="title desc">
+<title id="title">ESP32-C3 Pro Mini — InkFrame C3 · SSD1683</title>
+<desc id="desc">Proposed wiring for a 3.3 V adapter. Eight connections by label. BUSY goes from the display adapter to GPIO10. Pin positions are schematic.</desc>
+<rect width="940" height="570" rx="20" fill="#f4f7fc"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#15243b">
+<rect x="22" y="20" width="326" height="530" rx="14" fill="#fff" stroke="#cfdaea"/>
+<rect x="592" y="20" width="326" height="530" rx="14" fill="#fff" stroke="#cfdaea"/>
+<path fill="#172b48" d="M22 90V34Q22 20 36 20H334Q348 20 348 34V90Z"/>
+<path fill="#08766a" d="M592 90V34Q592 20 606 20H904Q918 20 918 34V90Z"/>
+<g fill="white" font-size="24" font-weight="700" text-anchor="middle">
+<text x="185" y="63">ESP32-C3 Pro Mini</text><text x="755" y="51">C3 · SSD1683</text><text x="755" y="76" font-size="15" letter-spacing="2">REFERENCE</text></g>
+<rect x="396" y="34" width="148" height="42" rx="21" fill="#fee4e4"/>
+<text x="470" y="63" fill="#a31d26" text-anchor="middle" font-size="22" font-weight="700">3.3 V</text>
+<g transform="translate(0 122)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">G</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GND</text><text x="640" y="9">GND</text></g>
+
+<g fill="#475569"><path d="M332 0H608" stroke="#475569" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">01</text></g></g>
+<g transform="translate(0 177)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">3.3</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">3V3</text><text x="640" y="9">VCC</text></g>
+<text x="891" y="8" text-anchor="end" fill="#52647c" font-size="21">3.3V</text>
+<g fill="#dc363c"><path d="M332 0H608" stroke="#dc363c" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">02</text></g></g>
+<g transform="translate(0 240)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">4</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GPIO4</text><text x="640" y="9">CLK</text></g>
+<text x="891" y="8" text-anchor="end" fill="#52647c" font-size="21">SCK</text>
+<g fill="#2563eb"><path d="M332 0H608" stroke="#2563eb" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+<path d="M577 0l-19 -11v22Z"/>
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">03</text></g></g>
+<g transform="translate(0 295)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">5</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GPIO5</text><text x="640" y="9">DIN</text></g>
+<text x="891" y="8" text-anchor="end" fill="#52647c" font-size="21">SDA</text>
+<g fill="#07857e"><path d="M332 0H608" stroke="#07857e" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+<path d="M577 0l-19 -11v22Z"/>
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">04</text></g></g>
+<g transform="translate(0 350)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">3</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GPIO3</text><text x="640" y="9">RST</text></g>
+<text x="891" y="8" text-anchor="end" fill="#52647c" font-size="21">RES</text>
+<g fill="#b46700"><path d="M332 0H608" stroke="#b46700" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+<path d="M577 0l-19 -11v22Z"/>
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">05</text></g></g>
+<g transform="translate(0 405)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">7</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GPIO7</text><text x="640" y="9">DC</text></g>
+<text x="891" y="8" text-anchor="end" fill="#52647c" font-size="21">D/C</text>
+<g fill="#7c49cd"><path d="M332 0H608" stroke="#7c49cd" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+<path d="M577 0l-19 -11v22Z"/>
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">06</text></g></g>
+<g transform="translate(0 460)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">6</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GPIO6</text><text x="640" y="9">CS</text></g>
+
+<g fill="#bd327b"><path d="M332 0H608" stroke="#bd327b" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+<path d="M577 0l-19 -11v22Z"/>
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">07</text></g></g>
+<g transform="translate(0 515)">
+<rect x="44" y="-19" width="65" height="38" rx="8" fill="#eef2f7"/>
+<text x="76" y="8" text-anchor="middle" font-size="23" font-weight="600">10</text>
+<g font-weight="700" font-size="26"><text x="300" y="9" text-anchor="end">GPIO10</text><text x="640" y="9">BUSY</text></g>
+
+<g fill="#007799"><path d="M332 0H608" stroke="#007799" stroke-width="5"/>
+<circle cx="332" r="9"/><circle cx="608" r="9"/>
+<path d="M363 0l19 -11v22Z"/>
+<rect x="444" y="-17" width="52" height="34" rx="17"/>
+<text x="470" y="7" fill="white" font-weight="700" font-size="19" text-anchor="middle">08</text></g></g>
+<path d="M38 208H326M614 208H902" stroke="#d5deec" stroke-width="2"/></g></svg>

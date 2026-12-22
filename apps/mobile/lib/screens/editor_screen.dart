@@ -781,7 +781,7 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: Text(widget.ctrl.t('四色抖动'),
+            title: Text(widget.ctrl.t(widget.ctrl.artwork.profile==DisplayProfile.c3?'三色抖动':'四色抖动'),
                 style: const TextStyle(fontSize: 12)),
             subtitle: Text(
               art.ditherEnabled

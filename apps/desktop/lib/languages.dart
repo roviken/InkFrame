@@ -25,6 +25,7 @@ enum StudioLanguage {
 
 // Source text (zh-Hans) -> zh-Hant, en, ja, ko. Keep placeholders in each translation.
 const messages = <String, List<String>>{
+'作品与设备的屏幕型号不一致':['作品與裝置的螢幕型號不符','Project and display models do not match','作品と機器の画面モデルが異なります','작품과 기기의 화면 모델이 다릅니다'],
   '无法识别设备型号': [
     '無法識別裝置型號',
     'Unknown device model',

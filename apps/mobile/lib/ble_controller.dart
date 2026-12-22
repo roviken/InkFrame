@@ -1202,16 +1202,7 @@ class MobileStudioController extends ChangeNotifier {
   @visibleForTesting
   Future<Uint8List> encodeCurrentFrameForPrint() async {
     final frame = await _ensureLatestFrame();
-    if (frame.profile != DisplayProfile.c4) {
-      throw StateError(
-        '当前预览配置 (${frame.profile.id}) 暂不支持硬件打印，请切换回四色 C4 后再试',
-      );
-    }
-    return encodeJd79668Bwry(
-      frame.rgba,
-      width: frame.profile.width,
-      height: frame.profile.height,
-    );
+    return encodePanelFrame(frame.profile,frame.rgba);
   }
 
   // Image transfer
@@ -1219,21 +1210,25 @@ class MobileStudioController extends ChangeNotifier {
     if (connectedDevice == null) {
       throw StateError(t('请先在设备页连接 InkFrame BLE 设备'));
     }
-    if (artwork.profile != DisplayProfile.c4) {
-      throw StateError(
-        t('当前预览配置 ({0}) 暂不支持硬件打印，请切换回四色 C4 后再试', artwork.profile.id),
-      );
+    final target=connectedDevice!;
+    final profile=artwork.profile;
+    if(deviceModel!=profile.colors.id){
+      throw StateError(t('作品与设备的屏幕型号不一致'));
     }
     if (transferring) return;
 
     transferring = true;
     transferProgress = 0;
-    transferStatus = t('正在生成并编码四色图像…');
+    transferStatus = t('正在编码图像…');
     _safeNotify();
 
     final raw = MobileBleTransport(connectedDevice!.deviceId, isOta: false);
     try {
-      final encoded = await encodeCurrentFrameForPrint();
+      final frame=await _ensureLatestFrame();
+      if(frame.profile!=profile || target!=connectedDevice){
+        throw StateError(t('作品与设备的屏幕型号不一致'));
+      }
+      final encoded = encodePanelFrame(profile,frame.rgba);
 
       await raw.prepare();
       final bleImg = BleImageTransport(raw);
@@ -1241,8 +1236,9 @@ class MobileStudioController extends ChangeNotifier {
 
       await bleImg.sendFrame(
         encodedBytes: encoded,
-        width: DisplayProfile.c4.width,
-        height: DisplayProfile.c4.height,
+        bwrPlanes: profile==DisplayProfile.c3,
+        width:profile.width,
+        height:profile.height,
         onProgress: (sent, total) {
           transferProgress = total > 0 ? sent / total : 0;
           transferStatus = t('已发送 {0} / {1} Bytes', sent, total);
@@ -1299,7 +1295,8 @@ class MobileStudioController extends ChangeNotifier {
 
     final raw = MobileBleTransport(connectedDevice!.deviceId, isOta: true);
     try {
-      final expectedModel = parseAdvertisedModel(connectedDevice) ?? 'C4';
+      final expectedModel = parseAdvertisedModel(connectedDevice);
+      if(expectedModel==null)throw StateError(t('未上报'));
       final verifier = (publicKeyPem != null && publicKeyPem!.trim().isNotEmpty)
           ? EcdsaP256Verifier.fromPem(publicKeyPem!)
           : null;

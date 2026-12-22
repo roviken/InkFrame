@@ -9,6 +9,7 @@
 
 typedef enum {
     IMG_OP_BEGIN  = 0x11,
+    IMG_OP_BEGIN_BWR = 0x18,
     IMG_OP_INFO   = 0x12,
     IMG_OP_DATA   = 0x13,
     IMG_OP_ACK    = 0x14,

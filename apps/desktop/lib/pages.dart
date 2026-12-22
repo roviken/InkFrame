@@ -224,6 +224,11 @@ extension Pages on _StudioState {
     }
     if (busy) return;
 
+    final profile = art.profile;
+    if (advertisedModel(connectedBleDevice) != profile.colors.id) {
+      toast(tr('作品与设备的屏幕型号不一致'));
+      return;
+    }
     final deviceLabel = connectedBleDevice!.name ?? connectedBleDevice!.deviceId;
     var sentBytes = 0;
     var totalBytes = 30000;
@@ -278,9 +283,8 @@ extension Pages on _StudioState {
         throw StateError('Failed to read composed canvas pixels');
       }
       final quantized = convertFrame(
-          pixels.buffer.asUint8List(), art.profile, art.method);
-      final encoded = encodeJd79668Bwry(quantized,
-          width: art.profile.width, height: art.profile.height);
+          pixels.buffer.asUint8List(), profile, art.method);
+      final encoded = encodePanelFrame(profile, quantized);
       totalBytes = encoded.length;
       dialogSetState?.call(() {});
 
@@ -288,8 +292,9 @@ extension Pages on _StudioState {
       bleImg = BleImageTransport(realImg);
       await bleImg.sendFrame(
         encodedBytes: encoded,
-        width: art.profile.width,
-        height: art.profile.height,
+        bwrPlanes: profile == DisplayProfile.c3,
+        width: profile.width,
+        height: profile.height,
         onProgress: (sent, total) {
           sentBytes = sent;
           totalBytes = total;

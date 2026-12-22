@@ -112,10 +112,13 @@ def build_profile(
     dry_run: bool = False,
     skip_build: bool = False,
     idf_cmd_prefix: Optional[Sequence[str]] = None,
+    panel: str = "C4",
 ) -> int:
     profile = FLASH_PROFILES[flash_key]
     defaults_paths = resolve_defaults_paths(project_dir, profile)
     build_dir = resolve_build_dir(project_dir, flash_key, panel_test)
+    if panel == "C3":
+        build_dir = build_dir.with_name(build_dir.name + "-c3")
 
     pre_report = validate_all(
         flash_key=flash_key,
@@ -143,6 +146,7 @@ def build_profile(
     display_prefix = prefix if prefix is not None else ["idf.py"]
     cmd = build_idf_command(display_prefix, project_dir, profile, build_dir, panel_test)
 
+    cmd.insert(-1, f"-DINKFRAME_PANEL={panel}")
     print(f"Isolated build dir: {build_dir}")
     print(f"Isolated sdkconfig: {build_dir / 'sdkconfig'}")
     print(f"Command: {shlex.join(cmd)}")
@@ -186,6 +190,7 @@ def build_profile(
         "flash_label": profile.label,
         "flash_bytes": profile.flash_bytes,
         "panel_test": panel_test,
+        "panel": panel,
         "defaults_files": list(profile.defaults_files),
         "partition_csv": profile.partition_csv,
         "build_dir": build_dir.relative_to(project_dir).as_posix(),
@@ -212,6 +217,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         required=True,
         help="Target Flash capacity profile (4mb, 8mb, or all)",
     )
+    parser.add_argument("--panel", choices=("C3", "C4"), default="C4")
     parser.add_argument(
         "--panel-test",
         choices=PANEL_TEST_MODES,
@@ -249,6 +255,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             flash_key=target,
             project_dir=project_dir,
             panel_test=args.panel_test,
+            panel=args.panel,
             clean=args.clean,
             dry_run=args.dry_run,
             skip_build=args.skip_build,

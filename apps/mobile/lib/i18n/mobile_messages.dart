@@ -13,6 +13,7 @@ const mobileMessages = <String, List<String>>{
   '选择图片': ['Choose image', '画像を選ぶ'],
   '新建画布': ['New canvas', '新規キャンバス'],
   '模板': ['Templates', 'テンプレート'],
+  '三色预览': ['Three-color preview','3色プレビュー'],
   '四色预览': ['Four-color preview', '4色プレビュー'],
   '最近作品': ['Recent works', '最近の作品'],
   '精选模板': ['Featured templates', 'おすすめテンプレート'],
@@ -77,10 +78,10 @@ const mobileMessages = <String, List<String>>{
   '关于正文': [
     'InkFrame Studio Mobile v1.0.0\n'
         'Cross-platform e-paper studio, BLE image transfer, and secure OTA client.\n\n'
-        'Supports 400×300 four-color (JD79668) and three-color preview. MIT licensed.',
+        'Supports 400×300 four-color (JD79668) and three-color (SSD1683, experimental). MIT licensed.',
     'InkFrame Studio Mobile v1.0.0\n'
         'クロスプラットフォームの電子ペーパー制作、BLE 画像転送、安全な OTA クライアント。\n\n'
-        '400×300 4色（JD79668）および3色プレビューに対応。MIT ライセンス。'
+        '400×300 4色（JD79668）および3色（SSD1683、試験対応）に対応。MIT ライセンス。'
   ],
   '关闭': ['Close', '閉じる'],
   'InkFrame 创作空间': ['InkFrame studio', 'InkFrame 制作スペース'],
@@ -243,14 +244,9 @@ const mobileMessages = <String, List<String>>{
     'Connect an InkFrame BLE device on the Device page first',
     '先にデバイスページで InkFrame BLE 機器を接続してください'
   ],
-  '当前预览配置 ({0}) 暂不支持硬件打印，请切换回四色 C4 后再试': [
-    'Preview profile ({0}) cannot print yet. Switch back to four-color C4.',
-    'プレビュー設定 ({0}) では印刷できません。4色 C4 に戻してください。'
-  ],
-  '正在生成并编码四色图像…': [
-    'Generating and encoding the four-color image…',
-    '4色画像を生成してエンコードしています…'
-  ],
+  '作品与设备的屏幕型号不一致':['Project and display models do not match','作品と機器の画面モデルが異なります'],
+  '正在编码图像…':['Encoding image…','画像をエンコード中…'],
+  '三色抖动':['Three-color dither','3色ディザ'],
   '无法生成预览像素数据': ['Could not generate preview pixels', 'プレビュー画素を生成できません'],
   '已发送 {0} / {1} Bytes': ['Sent {0} / {1} bytes', '{0} / {1} バイト送信済み'],
   '传输完成，正在刷新墨水屏…': [

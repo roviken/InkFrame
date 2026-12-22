@@ -308,7 +308,7 @@ class IsolatedBuildScriptTests(unittest.TestCase):
         shutil.copytree(
             FIRMWARE_DIR,
             self.project_dir,
-            ignore=shutil.ignore_patterns("build", "__pycache__"),
+            ignore=shutil.ignore_patterns("build", "__pycache__", "sdkconfig", "sdkconfig.old"),
         )
         self.fake_idf = Path(self.tmp.name) / "fake_idf.py"
         self.fake_idf.write_text(
@@ -378,6 +378,15 @@ class IsolatedBuildScriptTests(unittest.TestCase):
                 f"{(self.project_dir / f'sdkconfig.defaults.{key}').as_posix()}"
             )
             self.assertIn(expected_defaults, cmd)
+
+    def test_c3_build_preserves_c4_output(self) -> None:
+        for model in ("C4", "C3"):
+            self.assertEqual(fw_build.build_profile(
+                flash_key="4mb", panel=model, project_dir=self.project_dir,
+                idf_cmd_prefix=[sys.executable, str(self.fake_idf)]), 0)
+        for folder, model in (("4mb", "C4"), ("4mb-c3", "C3")):
+            meta = self.project_dir / "build" / folder / "build-info.json"
+            self.assertEqual(json.loads(meta.read_text())["panel"], model)
 
     def test_panel_test_build_dir_is_isolated(self) -> None:
         default_dir = fw_build.resolve_build_dir(self.project_dir, "4mb", "disabled")

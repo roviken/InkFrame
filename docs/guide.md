@@ -2,7 +2,7 @@
 
 A cross-platform e-paper creative studio for image editing, color conversion, BLE printing and ESP32 firmware updates.
 
-InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。支持 BLE 扫描、连接和签名固件升级。当前固件没有图片接收服务，可将作品导出为 PNG。
+InkFrame Studio 是本地 Flutter 桌面编辑器，支持 PNG、JPG 和 WebP 导入、旋转、文字、调色、三种适配方式与 400 × 300 PNG 导出。C3 和 C4 共用 Dart 图像引擎，支持 Floyd–Steinberg、Atkinson、Bayer 4×4 和无抖动。支持 BLE 扫描、连接和签名固件升级。选择与固件一致的屏幕配置即可发送图片。C3 三色屏仍需实屏验证。
 
 ![InkFrame Studio](studio.png)
 
@@ -67,13 +67,13 @@ macOS 最后一条命令使用 `flutter run -d macos`。首次初始化只生成
 
 ```sh
 cd firmware/esp32c3
-idf.py build
+python scripts/build.py --flash 4mb --panel C3
 ```
 
-目标芯片固定为 ESP32-C3。构建无需连接硬件。当前固件不会驱动屏幕。
+目标芯片固定为 ESP32-C3。构建无需连接硬件。按[屏幕型号和 Flash 容量](../firmware/esp32c3/README.md)构建。
 
 ## 开发计划
 
-下一步验证两种屏幕的真实色板和像素布局，完成图片转换与实屏对照。随后开发 BLE 打印和移动端。
+下一步验证两种屏幕的真实色板和像素布局，完成图片转换与实屏对照。继续验证不同面板的色彩和刷新效果。
 
 参阅[架构说明](architecture.md)和[贡献指南](CONTRIBUTING.md)。本项目采用 [MIT 许可证](../LICENSE)。

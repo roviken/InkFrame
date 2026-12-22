@@ -4,6 +4,7 @@ import 'ota_frames.dart';
 
 enum ImgOpcode {
   begin(0x11),
+  beginBwr(0x18),
   info(0x12),
   data(0x13),
   ack(0x14),
