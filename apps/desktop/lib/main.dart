@@ -103,6 +103,8 @@ class _StudioState extends State<Studio> {
   Offset dragPoint = Offset.zero;
   final canvasFocus = FocusNode();
   final searchBox = TextEditingController();
+  final selectedWorks = <String>{};
+  bool managing = false, changing = false;
   bool starredOnly = false, trashOnly = false;
   final records = <String, Map<String, dynamic>>{};
   int queryId = 0;
