@@ -1,3 +1,4 @@
+import 'package:inkframe_templates/inkframe_templates.dart';
 // Keep compatibility with Flutter SDKs before Material was split out.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -20,9 +21,8 @@ Future<void> showTemplatePickerSheet(
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             Text(
               ctrl.t('选择创作模板'),
@@ -32,7 +32,10 @@ Future<void> showTemplatePickerSheet(
             for (final tpl in mobileTemplates)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: _SampleThumb(index: tpl.id, height: 42, width: 56),
+                leading: SizedBox(
+                    height: 42,
+                    width: 56,
+                    child: TemplateThumb(tpl.id, renderMobileTemplateImage)),
                 title: Text(ctrl.t(tpl.title),
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w600)),
@@ -204,7 +207,8 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _ActionTile(
                 icon: Icons.palette_outlined,
-                label: ctrl.t(ctrl.artwork.profile.colors.id=='C3'?'三色预览':'四色预览'),
+                label: ctrl.t(
+                    ctrl.artwork.profile.colors.id == 'C3' ? '三色预览' : '四色预览'),
                 onTap: onOpenEditor,
               ),
             ),
@@ -249,37 +253,44 @@ class HomeScreen extends StatelessWidget {
             }),
           )
         else
-          Row(
-            children: List.generate(3, (i) {
-              final tpl = mobileTemplates[i];
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(right: i < 2 ? 8 : 0),
-                  child: GestureDetector(
-                    onTap: () async {
-                      await ctrl.loadTemplate(tpl.id);
-                      onOpenEditor();
-                    },
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _SampleThumb(index: i, height: 76),
-                        const SizedBox(height: 4),
-                        Text(
-                          ctrl.t(tpl.title),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.muted),
+          SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: List.generate(mobileTemplates.length, (i) {
+                  final tpl = mobileTemplates[i];
+                  return SizedBox(
+                    width: 112,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                          right: i < mobileTemplates.length - 1 ? 8 : 0),
+                      child: GestureDetector(
+                        onTap: () async {
+                          await ctrl.loadTemplate(tpl.id);
+                          onOpenEditor();
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                                height: 76,
+                                child: TemplateThumb(
+                                    tpl.id, renderMobileTemplateImage)),
+                            const SizedBox(height: 4),
+                            Text(
+                              ctrl.t(tpl.title),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 11, color: AppTheme.muted),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-              );
-            }),
-          ),
+                  );
+                }),
+              )),
         const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -884,8 +895,7 @@ class _ActionTile extends StatelessWidget {
 class _SampleThumb extends StatelessWidget {
   final int index;
   final double height;
-  final double? width;
-  const _SampleThumb({required this.index, required this.height, this.width});
+  const _SampleThumb({required this.index, required this.height});
 
   @override
   Widget build(BuildContext context) {
@@ -897,7 +907,6 @@ class _SampleThumb extends StatelessWidget {
     ];
     return Container(
       height: height,
-      width: width,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
         gradient: LinearGradient(

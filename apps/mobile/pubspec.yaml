@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  inkframe_templates:
+    path: ../../packages/inkframe-templates
   inkframe_engine:
     path: ../../packages/inkframe-engine
   ble_protocol:

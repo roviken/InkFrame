@@ -284,9 +284,8 @@ class _EditorScreenState extends State<EditorScreen> {
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: ListView(
+            shrinkWrap: true,
             children: [
               Text(
                 widget.ctrl.t('选择内置模板'),
@@ -781,7 +780,10 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: Text(widget.ctrl.t(widget.ctrl.artwork.profile==DisplayProfile.c3?'三色抖动':'四色抖动'),
+            title: Text(
+                widget.ctrl.t(widget.ctrl.artwork.profile == DisplayProfile.c3
+                    ? '三色抖动'
+                    : '四色抖动'),
                 style: const TextStyle(fontSize: 12)),
             subtitle: Text(
               art.ditherEnabled

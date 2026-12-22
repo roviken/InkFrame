@@ -1,3 +1,4 @@
+import 'package:inkframe_templates/inkframe_templates.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -27,9 +28,12 @@ class MobileTemplateSpec {
 
 const mobileTemplates = [
   MobileTemplateSpec(0, '林间小屋', '风景插画 · 四色氛围'),
-  MobileTemplateSpec(1, '数字时钟', '极简桌面时间看板'),
-  MobileTemplateSpec(2, '每日一句', '高对比度励志排版'),
-  MobileTemplateSpec(3, '天气卡片', '温度与天气状态卡'),
+  MobileTemplateSpec(4, '像素猫咪', '像素画 · 笑脸猫'),
+  MobileTemplateSpec(5, '草帽海报', 'ONE PIECE · 1999'),
+  MobileTemplateSpec(6, '阅读小屋', '夜读与猫咪'),
+  MobileTemplateSpec(7, '像素小岛', '海岛与树下小屋'),
+  MobileTemplateSpec(8, '月夜小魔女', '满月与飞天扫帚'),
+  MobileTemplateSpec(9, '冬日水晶球', '雪中的暖灯小屋'),
 ];
 
 String ditherDisplayName(Dither d) => switch (d) {
@@ -114,7 +118,11 @@ class MobileTextLayer {
           fontWeight: bold ? FontWeight.bold : FontWeight.normal,
           color: Color(color),
           height: 1.2,
-          fontFamilyFallback: const ['PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+          fontFamilyFallback: const [
+            'PingFang SC',
+            'Microsoft YaHei',
+            'sans-serif'
+          ],
         ),
       ),
       textAlign: textAlign,
@@ -274,8 +282,7 @@ class MobileArtwork {
     if (fitMode == MobileFitMode.cover) {
       return oriented *
           math.max(
-            (canvasSize.width * cos + canvasSize.height * sin) /
-                oriented.width,
+            (canvasSize.width * cos + canvasSize.height * sin) / oriented.width,
             (canvasSize.height * cos + canvasSize.width * sin) /
                 oriented.height,
           );
@@ -399,7 +406,11 @@ void _drawTemplateText(
         color: color,
         fontSize: size,
         fontWeight: FontWeight.bold,
-        fontFamilyFallback: const ['PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+        fontFamilyFallback: const [
+          'PingFang SC',
+          'Microsoft YaHei',
+          'sans-serif'
+        ],
       ),
     ),
     textDirection: TextDirection.ltr,
@@ -496,6 +507,8 @@ ui.Image renderMobileTemplateImage(int id) {
 
 Future<ui.Image> decodeMobileSourceImage(MobileArtwork art) async {
   if (art.sourceBytes == null) {
+    if (illustrations.containsKey(art.templateId))
+      return illustration(art.templateId!);
     return renderMobileTemplateImage(art.templateId ?? 0);
   }
   final buffer = await ui.ImmutableBuffer.fromUint8List(art.sourceBytes!);
@@ -529,7 +542,8 @@ ui.Image composeMobileArtwork(MobileArtwork art, ui.Image image) {
   final c = Canvas(rec)
     ..drawColor(Colors.white, BlendMode.src)
     ..save()
-    ..translate(art.canvasCenter.dx + art.pan.dx, art.canvasCenter.dy + art.pan.dy)
+    ..translate(
+        art.canvasCenter.dx + art.pan.dx, art.canvasCenter.dy + art.pan.dy)
     ..scale(art.flipX ? -1 : 1, art.flipY ? -1 : 1)
     ..rotate(art.rotationTurns * math.pi / 2 + art.angle * math.pi / 180);
 

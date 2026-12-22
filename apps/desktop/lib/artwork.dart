@@ -1,3 +1,4 @@
+import 'package:inkframe_templates/inkframe_templates.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -8,7 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:inkframe_engine/inkframe_engine.dart';
 import 'package:qr/qr.dart';
 
-const templates = ['林间小屋', '数字时钟', '每日一句', '天气卡片'];
+const templates = {
+  0: '林间小屋',
+  4: '像素猫咪',
+  5: '草帽海报',
+  6: '阅读小屋',
+  7: '像素小岛',
+  8: '月夜小魔女',
+  9: '冬日水晶球'
+};
 const fits = ['保持比例 · 留白', '铺满画布 · 裁切', '拉伸填满'];
 const algorithms = ['Floyd–Steinberg', 'Atkinson', 'Bayer 4×4', '无抖动'];
 
@@ -412,6 +421,8 @@ ui.Image templateImage(int id) {
 }
 
 Future<ui.Image> decodeSource(Artwork art) async {
+  if (illustrations.containsKey(art.template))
+    return illustration(art.template!);
   if (art.template != null) return templateImage(art.template!);
   final codec = await ui.instantiateImageCodecWithSize(
       await ui.ImmutableBuffer.fromUint8List(art.bytes!),

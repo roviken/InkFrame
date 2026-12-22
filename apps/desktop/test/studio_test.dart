@@ -306,8 +306,10 @@ void main() {
     final dynamic state = tester.state(find.byType(Studio));
 
     await tester.runAsync(() async {
-      for (int i = 0; i < templates.length; i++) {
-        final tpl = templateImage(i);
+      expect(templates.keys, [0, 4, 5, 6, 7, 8, 9]);
+      for (final i in [...templates.keys, 1, 2, 3]) {
+        final tpl = await decodeSource(Artwork()..template = i);
+        expect([tpl.width, tpl.height], [400, 300]);
         final bd = await tpl.toByteData(format: ui.ImageByteFormat.rawRgba);
         tpl.dispose();
         expect(isAllPureWhite(bd!.buffer.asUint8List()), isFalse,
@@ -316,7 +318,7 @@ void main() {
 
       await state.replace(Artwork()
         ..template = 0
-        ..name = templates[0]
+        ..name = templates[0]!
         ..profile = state.art.profile);
       state.art.texts.add(Lettering('旧文字', center: const Offset(100, 75)));
       state.render();

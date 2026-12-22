@@ -510,19 +510,19 @@ extension Pages on _StudioState {
       ]));
 
   Widget templatePage() => Wrap(spacing: 14, runSpacing: 14, children: [
-        for (int i = 0; i < templates.length; i++)
+        for (final i in templates.keys)
           SizedBox(
               width: 260,
               child: panel(Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Thumbnail(i),
+                    TemplateThumb(i, templateImage),
                     gap,
                     button(
-                        tr(templates[i]),
+                        tr(templates[i]!),
                         () => replace(Artwork()
                           ..template = i
-                          ..name = tr(templates[i])
+                          ..name = tr(templates[i]!)
                           ..profile = art.profile),
                         icon: Icons.add)
                   ])))
@@ -589,23 +589,4 @@ extension Pages on _StudioState {
             value: autoSave,
             onChanged: (v) => preference(() => autoSave = v)),
       ]));
-}
-
-class _Thumbnail extends StatefulWidget {
-  final int id;
-  const _Thumbnail(this.id);
-  @override
-  State<_Thumbnail> createState() => _ThumbnailState();
-}
-
-class _ThumbnailState extends State<_Thumbnail> {
-  late final ui.Image image = templateImage(widget.id);
-  @override
-  Widget build(BuildContext context) =>
-      RawImage(image: image, fit: BoxFit.contain);
-  @override
-  void dispose() {
-    image.dispose();
-    super.dispose();
-  }
 }
